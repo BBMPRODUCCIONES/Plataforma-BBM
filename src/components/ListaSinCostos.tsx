@@ -17,6 +17,8 @@ interface ListaSinCostosProps {
   /** Eventos donde quien mira es el productor: se marcan. */
   esMio: (p: Project) => boolean;
   onAbrirCostos: (id: string) => void;
+  /** Tocar el evento lo muestra en la matriz para editarlo. */
+  onVerEnMatriz?: (id: string) => void;
 }
 
 // Mismo criterio que el contador del aviso, para que los numeros cuadren.
@@ -29,7 +31,7 @@ const fechaCorta = (v?: string) => {
   return d.toLocaleDateString("es-CO", { day: "numeric", month: "short" });
 };
 
-export function ListaSinCostos({ eventos, esMio, onAbrirCostos }: ListaSinCostosProps) {
+export function ListaSinCostos({ eventos, esMio, onAbrirCostos, onVerEnMatriz }: ListaSinCostosProps) {
   const [filtro, setFiltro] = useState<"todos" | "sin_productor">("todos");
 
   const ordenados = useMemo(
@@ -47,7 +49,7 @@ export function ListaSinCostos({ eventos, esMio, onAbrirCostos }: ListaSinCostos
       <div>
         <p className="text-sm font-semibold">Eventos ejecutados sin costos</p>
         <p className="text-xs text-muted-foreground">
-          Del más antiguo al más reciente. "Costos" abre la ventana para cargarlos.
+          Del más antiguo al más reciente. Toca el evento para verlo en la matriz; "Costos" abre la ventana para cargarlos.
         </p>
       </div>
 
@@ -80,8 +82,13 @@ export function ListaSinCostos({ eventos, esMio, onAbrirCostos }: ListaSinCostos
               <span className="w-14 shrink-0 text-xs tabular-nums text-muted-foreground">
                 {fechaCorta(p.fechaEjecucionInicio)}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className={cn("block truncate text-sm font-medium", mio && "text-destructive")}>
+              <span
+                className={cn("min-w-0 flex-1", onVerEnMatriz && "cursor-pointer rounded hover:bg-muted/50")}
+                role={onVerEnMatriz ? "button" : undefined}
+                title={onVerEnMatriz ? "Ver este evento en la matriz para editarlo" : undefined}
+                onClick={onVerEnMatriz ? () => onVerEnMatriz(p.id) : undefined}
+              >
+                <span className={cn("block truncate text-sm font-medium", mio && "text-destructive", onVerEnMatriz && "underline-offset-2 hover:underline")}>
                   {p.evento || "Sin nombre"}
                 </span>
                 <span className="block truncate text-xs text-muted-foreground">

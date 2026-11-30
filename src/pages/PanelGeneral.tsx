@@ -341,10 +341,24 @@ const PanelGeneral = () => {
     return "";
   };
 
+  /**
+   * Mostrar un evento en la matriz para editarlo. Si con los filtros y las
+   * fechas de arriba no esta en la tabla (por ejemplo, un evento de otro mes),
+   * se pasa a modo foco: la tabla muestra solo ese evento. Si esta, se
+   * resalta y se lleva la tabla hasta su fila.
+   */
   const handleGanttProjectClick = (projectId: string) => {
-    setHighlightedProjectId(projectId);
     const tabTrigger = document.querySelector('[value="matriz"]') as HTMLElement;
     if (tabTrigger) tabTrigger.click();
+    if (!filteredProjects.some((p) => p.id === projectId)) setFocoId(projectId);
+    setHighlightedProjectId(projectId);
+    let intentos = 0;
+    const buscar = () => {
+      const fila = document.querySelector(`[data-project-id="${projectId}"]`);
+      if (fila) fila.scrollIntoView({ behavior: "smooth", block: "center" });
+      else if (intentos++ < 10) setTimeout(buscar, 150);
+    };
+    setTimeout(buscar, 100);
   };
 
   // Define base columns
@@ -862,6 +876,10 @@ const PanelGeneral = () => {
                   onAbrirCostos={(id) => {
                     setListaSinCostosAbierta(false);
                     setCostosDeProyectoId(id);
+                  }}
+                  onVerEnMatriz={(id) => {
+                    setListaSinCostosAbierta(false);
+                    handleGanttProjectClick(id);
                   }}
                 />
               </PopoverContent>

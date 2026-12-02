@@ -5,13 +5,15 @@ import { COSTOS_SE_EXIGEN_DESDE } from "@/lib/alertaCostos";
 /**
  * Revision de costos y centros de costos.
  *
- * auxbbm@ es quien sube los centros de costos y quien verifica que los
+ * administrativo@ (Evelin) es quien sube los centros de costos y quien verifica que los
  * costos cargados por los productores esten bien. Solo el recibe el aviso.
  * Verificar tambien lo puede hacer Bayron (administrador). La base de datos
  * tiene la misma lista (funcion `puede_verificar_costos`) y es la que lo hace
  * cumplir; si se cambia aqui, hay que cambiarla alla.
  */
-export const RESPONSABLE_COSTOS = "auxbbm@gmail.com";
+// Evelin Moya (auxiliar contable). Desde dic 2026 usa el correo administrativo@;
+// antes era auxbbm@gmail.com.
+export const RESPONSABLE_COSTOS = "administrativo@bbmproducciones.com.co";
 
 const VERIFICADORES = [RESPONSABLE_COSTOS, "bayron.bocanegra@bbmproducciones.com.co"];
 
@@ -71,7 +73,6 @@ const EXPORTADORES = [
   "gerencia.administrativa@bbmproducciones.com.co",
   "contabilidadbbm@gmail.com",
   "bayron.bocanegra@bbmproducciones.com.co",
-  "administrativo@bbmproducciones.com.co",
   // Fabian Mancipe, contador.
   "contadorbbm@gmail.com",
 ];

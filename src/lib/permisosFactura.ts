@@ -13,7 +13,6 @@ export const RESPONSABLE_FACTURAS = "administrativo@bbmproducciones.com.co";
 
 export const GESTORES_FACTURA = [
   RESPONSABLE_FACTURAS,
-  "auxbbm@gmail.com",
   "abraham.varela@bbmproducciones.com.co",
   "gerencia.administrativa@bbmproducciones.com.co",
   "contabilidadbbm@gmail.com",

@@ -634,6 +634,8 @@ const PanelGeneral = () => {
             <PurchaseOrderUpload
               currentIngresoBruto={(p as any).ingresoBruto}
               currentIngresoTotal={(p as any).ingresoTotal}
+              attachments={p.cotizaciones || []}
+              onAttachmentsChange={(archivos) => updateProject(p.id, "cotizaciones", archivos)}
               projectId={p.id}
               onDataExtracted={(ingresoBruto, ingresoTotal, inventarioItems) => {
                 // Merge new inventory items with existing ones

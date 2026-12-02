@@ -70,6 +70,16 @@ export function PurchaseOrderUpload({
   const [loadingUrls, setLoadingUrls] = useState<Record<string, boolean>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  /**
+   * Lo que el evento tiene hoy. Puede incluir valores escritos a mano que no
+   * van amarrados a ningun archivo (por ejemplo, la primera cotizacion cargada
+   * al crear el evento). Por eso una cotizacion nueva SE SUMA a esto, en vez
+   * de recalcular el total solo con los archivos: antes, la segunda
+   * cotizacion borraba el valor de la primera.
+   */
+  const baseBruto = () => Number(currentIngresoBruto) || 0;
+  const baseTotal = () => Number(currentIngresoTotal) || 0;
+
   // Calculate totals from all attachments
   const calculateTotals = (atts: Attachment[]) => {
     const totalBruto = atts.reduce((sum, att) => sum + (att.ingresoBruto || 0), 0);
@@ -144,9 +154,12 @@ export function PurchaseOrderUpload({
       const newAttachments = attachments.filter((a) => a.id !== attachment.id);
       onAttachmentsChange(newAttachments);
       
-      // Recalculate totals and update project (no inventory items on delete)
-      const { totalBruto, totalTotal } = calculateTotals(newAttachments);
-      onDataExtracted(totalBruto > 0 ? totalBruto : null, totalTotal > 0 ? totalTotal : null, undefined);
+      // Se resta solo lo que aportaba este archivo; lo demas queda igual.
+      const restoB = Math.max(0, baseBruto() - (attachment.ingresoBruto || 0));
+      const restoT = Math.max(0, baseTotal() - (attachment.ingresoTotal || 0));
+      if ((attachment.ingresoBruto || 0) > 0 || (attachment.ingresoTotal || 0) > 0) {
+        onDataExtracted(restoB > 0 ? restoB : null, restoT > 0 ? restoT : null, undefined);
+      }
     }
     toast({
       title: "Archivo eliminado",
@@ -336,11 +349,12 @@ export function PurchaseOrderUpload({
         }));
       }
       
-      // Calculate totals from all attachments and update project with inventory
-      const { totalBruto, totalTotal } = calculateTotals(newAttachments);
+      // Se suma al valor que ya tiene el evento.
+      const nuevoB = baseBruto() + ingresoBruto;
+      const nuevoT = baseTotal() + ingresoTotal;
       onDataExtracted(
-        totalBruto > 0 ? totalBruto : null, 
-        totalTotal > 0 ? totalTotal : null,
+        nuevoB > 0 ? nuevoB : null,
+        nuevoT > 0 ? nuevoT : null,
         inventarioItems
       );
     }
@@ -397,8 +411,10 @@ export function PurchaseOrderUpload({
     }).format(value);
   };
 
-  // Get totals for display
-  const { totalBruto, totalTotal } = calculateTotals(attachments);
+  // Totales que se muestran: los del evento (incluye lo escrito a mano).
+  const porArchivos = calculateTotals(attachments);
+  const totalBruto = Math.max(baseBruto(), porArchivos.totalBruto);
+  const totalTotal = Math.max(baseTotal(), porArchivos.totalTotal);
   const hasMultipleWithValues = attachments.filter(a => (a.ingresoBruto || 0) > 0 || (a.ingresoTotal || 0) > 0).length > 1;
 
   return (
@@ -610,12 +626,12 @@ export function PurchaseOrderUpload({
                 </div>
 
                 {/* Show existing totals if there are other quotations */}
-                {attachments.length > 0 && (totalBruto > 0 || totalTotal > 0) && (
+                {(totalBruto > 0 || totalTotal > 0) && (
                   <div className="p-3 bg-primary/10 rounded-lg text-sm border border-primary/20">
                     <p className="font-medium mb-1">Totales actuales del proyecto:</p>
                     <div className="flex gap-4">
-                      <span>Bruto: {formatCurrency(totalBruto)}</span>
-                      <span className="text-primary">Total: {formatCurrency(totalTotal)}</span>
+                      <span>Bruto: {formatCurrency(baseBruto())}</span>
+                      <span className="text-primary">Total: {formatCurrency(baseTotal())}</span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
                       Los valores de esta cotización se sumarán a los existentes.
@@ -652,8 +668,8 @@ export function PurchaseOrderUpload({
                   <div className="p-3 bg-green-500/10 rounded-lg text-sm border border-green-500/20">
                     <p className="font-medium mb-1">Nuevos totales del proyecto:</p>
                     <div className="flex gap-4">
-                      <span>Bruto: {formatCurrency(totalBruto + (parseFloat(editedIngresoBruto) || 0))}</span>
-                      <span className="text-primary">Total: {formatCurrency(totalTotal + (parseFloat(editedIngresoTotal) || 0))}</span>
+                      <span>Bruto: {formatCurrency(baseBruto() + (parseFloat(editedIngresoBruto) || 0))}</span>
+                      <span className="text-primary">Total: {formatCurrency(baseTotal() + (parseFloat(editedIngresoTotal) || 0))}</span>
                     </div>
                   </div>
                 )}

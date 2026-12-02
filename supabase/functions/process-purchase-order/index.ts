@@ -246,7 +246,7 @@ Si no encuentras ítems de inventario, devuelve "inventarioItems": []`;
 
     console.log(`Llamando a la API de Claude (${MODELO})...`);
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
+    const llamar = (modelo: string) => fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'x-api-key': ANTHROPIC_API_KEY,
@@ -254,11 +254,35 @@ Si no encuentras ítems de inventario, devuelve "inventarioItems": []`;
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: MODELO,
+        model: modelo,
         max_tokens: 4096,
         messages: [{ role: 'user', content: messageContent }],
       }),
     });
+
+    let response = await llamar(MODELO);
+
+    // 404 = ese modelo ya no existe (Anthropic retira modelos viejos). En vez
+    // de dejar el planner sin lectura de documentos, se pregunta a la API que
+    // modelos hay y se usa el Sonnet mas reciente.
+    if (response.status === 404) {
+      try {
+        const lista = await fetch('https://api.anthropic.com/v1/models?limit=100', {
+          headers: { 'x-api-key': ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+        });
+        const modelos = ((await lista.json())?.data || []) as { id: string; created_at?: string }[];
+        const sonnet = modelos
+          .filter((m) => /sonnet/i.test(m.id))
+          .sort((x, y) => (y.created_at || '').localeCompare(x.created_at || ''))[0];
+        const respaldo = sonnet?.id || modelos[0]?.id;
+        if (respaldo && respaldo !== MODELO) {
+          console.log(`Modelo ${MODELO} no disponible; se usa ${respaldo}`);
+          response = await llamar(respaldo);
+        }
+      } catch (e) {
+        console.error('No se pudo listar los modelos:', e);
+      }
+    }
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -277,7 +301,7 @@ Si no encuentras ítems de inventario, devuelve "inventarioItems": []`;
         }), { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
 
-      throw new Error(`Error de la API de Claude: ${response.status}`);
+      throw new Error(`Error de la API de Claude: ${response.status} ${errorText.slice(0, 200)}`);
     }
 
     const data = await response.json();

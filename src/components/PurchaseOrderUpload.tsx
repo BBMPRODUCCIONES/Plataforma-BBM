@@ -221,6 +221,9 @@ export function PurchaseOrderUpload({
     }
 
     setIsProcessing(true);
+    // El archivo ya subido, para guardarlo aunque la lectura falle (el estado
+    // pendingAttachment todavia no esta actualizado dentro de esta funcion).
+    let subido: Attachment | null = null;
 
     try {
       const fileExt = file.name.split(".").pop() || "bin";
@@ -256,6 +259,7 @@ export function PurchaseOrderUpload({
       };
 
       setPendingAttachment(newAttachment);
+      subido = newAttachment;
 
       let fileContent: string;
       let fileType = file.type;
@@ -302,14 +306,15 @@ export function PurchaseOrderUpload({
       console.error('Error processing file:', error);
       console.error('Error details:', errorMessage);
       
-      if (pendingAttachment && onAttachmentsChange) {
-        const newAttachments = [...attachments, pendingAttachment];
-        onAttachmentsChange(newAttachments);
+      if (subido && onAttachmentsChange) {
+        onAttachmentsChange([...attachments, subido]);
         setPendingAttachment(null);
       }
       toast({
-        title: "Error al procesar documento",
-        description: `${errorMessage}. El archivo se guardó pero no se pudieron extraer los datos.`,
+        title: "No se pudo leer la cotización",
+        description: subido
+          ? `${errorMessage}. El archivo quedó guardado; escribe el valor a mano.`
+          : errorMessage,
         variant: "destructive",
       });
     } finally {

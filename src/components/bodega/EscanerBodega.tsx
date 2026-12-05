@@ -14,6 +14,7 @@ import {
 import { Activo, NuevoMovimiento } from "@/hooks/useBodega";
 import { Project } from "@/types";
 import { cn } from "@/lib/utils";
+import { pitar } from "./pitar";
 
 /**
  * Despacho con pistola de codigo de barras.
@@ -55,26 +56,6 @@ interface Props {
   onCerrar: () => void;
   onGuardar: (m: NuevoMovimiento, opciones?: { recargar?: boolean }) => Promise<boolean>;
   onTerminar: () => void;
-}
-
-/** Dos pitidos distintos. En bodega nadie mira la pantalla mientras carga. */
-function pitar(ok: boolean) {
-  try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
-    const osc = ctx.createOscillator();
-    const vol = ctx.createGain();
-    osc.connect(vol); vol.connect(ctx.destination);
-    osc.frequency.value = ok ? 1180 : 320;
-    vol.gain.setValueAtTime(0.12, ctx.currentTime);
-    vol.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (ok ? 0.1 : 0.42));
-    osc.start();
-    osc.stop(ctx.currentTime + (ok ? 0.1 : 0.42));
-    osc.onended = () => void ctx.close();
-  } catch {
-    /* sin sonido no pasa nada: el color y el texto siguen ahi */
-  }
 }
 
 export function EscanerBodega({ activos, proyectos, abierto, onCerrar, onGuardar, onTerminar }: Props) {

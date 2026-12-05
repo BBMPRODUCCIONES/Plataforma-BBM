@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Layout from "@/components/Layout";
 import { PanelHeader } from "@/components/PanelHeader";
 import { Button } from "@/components/ui/button";
@@ -14,9 +14,10 @@ import {
 } from "@/components/ui/select";
 import {
   Plus, Search, Loader2, ArrowUpRight, ArrowDownLeft, AlertTriangle, ScanLine, ClipboardList,
-  Package, Wrench, History, Boxes, RefreshCw, HelpCircle, ListTodo,
+  Package, Wrench, History, Boxes, RefreshCw, HelpCircle, ListTodo, Tag, RadioTower, Barcode,
 } from "lucide-react";
 import { useBodega, Activo } from "@/hooks/useBodega";
+import { useBodegaRfid, Etiquetado } from "@/hooks/useBodegaRfid";
 import { useProjects } from "@/contexts/ProjectsContext";
 import { MovimientoDialog } from "@/components/bodega/MovimientoDialog";
 import { ActivoDialog } from "@/components/bodega/ActivoDialog";
@@ -25,6 +26,10 @@ import { NovedadDialog } from "@/components/bodega/NovedadDialog";
 import { PanelNovedades } from "@/components/bodega/PanelNovedades";
 import { ObservacionDialog } from "@/components/bodega/ObservacionDialog";
 import { PanelObservaciones } from "@/components/bodega/PanelObservaciones";
+import { PanelEtiquetado } from "@/components/bodega/PanelEtiquetado";
+import { PanelUnidades } from "@/components/bodega/PanelUnidades";
+import { PortalRfid } from "@/components/bodega/PortalRfid";
+import { EnrolarDialog } from "@/components/bodega/EnrolarDialog";
 import { cn } from "@/lib/utils";
 
 const pesos = (v: number) =>
@@ -113,6 +118,11 @@ const AYUDAS: Record<string, Ayuda> = {
     como: "El numero son observaciones abiertas, no unidades. Se agregan desde la pestana Observaciones con el boton Nueva.",
     ojo: "Marcar algo como comprado no lo mete al inventario. Cuando el equipo llegue a bodega hay que crearlo en Inventario con su codigo.",
   },
+  etiquetadas: {
+    que: "Piezas que ya tienen un tag RFID pegado y por lo tanto nombre propio.",
+    como: "Debajo va cuantas unidades siguen sin tag. Una pieza etiquetada es la unica que el portal de la puerta puede reconocer: lo que no tiene tag se sigue despachando a mano o con la pistola de codigo de barras, como siempre.",
+    ojo: "Hay unas 300 etiquetas para 1.151 renglones. No alcanza para todo, y no es un problema: en la pestana Etiquetas la lista viene ordenada por lo que mas conviene etiquetar primero.",
+  },
   revisar: {
     que: "Renglones que quedaron marcados al importar el Excel porque traian algo dudoso.",
     como: "Lo tipico es un codigo repetido o una cantidad en cero. El motivo aparece arriba cuando abres el renglon.",
@@ -129,6 +139,11 @@ export default function PanelBodega() {
     puedeVerValores,
   } = useBodega();
   const { projects } = useProjects();
+  const {
+    unidades, etiquetado, resumen: rfid, cargando: cargandoRfid, error: errorRfid,
+    recargar: recargarRfid, enrolar, guardarUnidad, moverPorEpc, escucharPortal, historialUnidad,
+    codigosUsados,
+  } = useBodegaRfid();
 
   const [ayuda, setAyuda] = useState<{ etiqueta: string; ayuda: Ayuda } | null>(null);
   const [observacionAbierta, setObservacionAbierta] = useState(false);
@@ -142,6 +157,13 @@ export default function PanelBodega() {
   const [novedadDe, setNovedadDe] = useState<Activo | null>(null);
   const [editando, setEditando] = useState<Activo | null>(null);
   const [creando, setCreando] = useState(false);
+
+  // Las pestanas se controlan desde aqui porque la lista de etiquetado manda
+  // a la de piezas filtrada por un renglon: sin control no se puede cambiar
+  // de pestana por codigo.
+  const [tab, setTab] = useState("inventario");
+  const [enrolando, setEnrolando] = useState<Etiquetado | null>(null);
+  const [soloRenglon, setSoloRenglon] = useState<{ activoId: string; elemento: string } | null>(null);
 
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -196,6 +218,54 @@ export default function PanelBodega() {
     return { filas, tope };
   }, [activos]);
 
+  /** El precio de cada renglon, para valorar lo que no vuelve de un evento. */
+  const precioPorActivo = useMemo(
+    () => new Map(activos.map((a) => [a.id, a.precio_unitario])),
+    [activos]
+  );
+
+  /**
+   * El renglon que se esta etiquetando, releido de la lista recargada.
+   *
+   * No se usa el objeto que se clickeo: cada tag asignado recarga el
+   * etiquetado, y si el dialogo siguiera mirando la copia del primer clic
+   * mostraria "3 de 10" para siempre. Se busca por id en la lista viva.
+   */
+  const renglonEnrolando = useMemo(
+    () => (enrolando ? etiquetado.find((e) => e.activo_id === enrolando.activo_id) ?? enrolando : null),
+    [enrolando, etiquetado]
+  );
+
+  /** Las piezas del renglon que se esta etiquetando. */
+  const unidadesDelRenglon = useMemo(
+    () => (enrolando ? unidades.filter((u) => u.activo_id === enrolando.activo_id) : []),
+    [enrolando, unidades]
+  );
+
+  // De las 10 tiras antimetalicas compradas, las que siguen sin usar. Es un
+  // recurso escaso de verdad y la pantalla tiene que decirlo en todo momento.
+  const antimetalLibres = Math.max(10 - rfid.antimetalUsados, 0);
+
+  /**
+   * Recargar las dos capas a la vez.
+   *
+   * Un movimiento de una pieza cambia las dos cosas: la cuenta por renglones
+   * (lo disponible) y el estado de la pieza. Recargar solo una dejaria la
+   * pantalla diciendo dos verdades distintas sobre el mismo equipo.
+   */
+  const recargarTodo = useCallback(async () => {
+    await Promise.all([recargar(), recargarRfid()]);
+  }, [recargar, recargarRfid]);
+
+  const retirarUnidad = useCallback(
+    (id: string, motivo: string) => guardarUnidad(id, { retirada: true, retirada_motivo: motivo }),
+    [guardarUnidad]
+  );
+  const reactivarUnidad = useCallback(
+    (id: string) => guardarUnidad(id, { retirada: false, retirada_motivo: null }),
+    [guardarUnidad]
+  );
+
   const badgeEstado = (a: Activo) => {
     if (a.disponible > 0) return <Badge variant="outline" className="border-emerald-500/40 text-emerald-700 dark:text-emerald-400">{a.disponible} libre</Badge>;
     if (a.en_evento > 0) return <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-500">todo afuera</Badge>;
@@ -210,11 +280,15 @@ export default function PanelBodega() {
         description="Qué tenemos, qué está en la calle y qué queda libre."
         actions={
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => void recargar()} disabled={cargando}>
-              <RefreshCw className={cn("h-4 w-4", cargando && "animate-spin")} />
+            <Button variant="outline" size="sm" onClick={() => void recargarTodo()}
+                    disabled={cargando || cargandoRfid}>
+              <RefreshCw className={cn("h-4 w-4", (cargando || cargandoRfid) && "animate-spin")} />
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setTab("portal")}>
+              <RadioTower className="mr-1.5 h-4 w-4" />Portal
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setEscaneando(true)}>
-              <ScanLine className="mr-1.5 h-4 w-4" />Escanear
+              <Barcode className="mr-1.5 h-4 w-4" />Código de barras
             </Button>
             <Button size="sm" onClick={() => setCreando(true)}>
               <Plus className="mr-1.5 h-4 w-4" />Nuevo equipo
@@ -229,6 +303,18 @@ export default function PanelBodega() {
             No se pudo leer la bodega: {error}
             <span className="block text-xs text-muted-foreground">
               Si dice que la tabla no existe, falta correr la migración de bodega en la base.
+            </span>
+          </CardContent>
+        </Card>
+      )}
+
+      {errorRfid && (
+        <Card className="mb-4 border-destructive/40">
+          <CardContent className="p-3 text-sm">
+            No se pudo leer el etiquetado RFID: {errorRfid}
+            <span className="block text-xs text-muted-foreground">
+              Si dice que la tabla o la vista no existe, falta correr la migración
+              20261205120000_bodega_rfid.sql en la base. El resto del panel funciona igual.
             </span>
           </CardContent>
         </Card>
@@ -264,6 +350,11 @@ export default function PanelBodega() {
                 : "abiertas"}
               ayuda={AYUDAS.observaciones}
               onAyuda={() => setAyuda({ etiqueta: "Observaciones", ayuda: AYUDAS.observaciones })} />
+        <Dato etiqueta="Con tag RFID" valor={numero(rfid.etiquetadas)}
+              tono={rfid.etiquetadas ? "text-emerald-600 dark:text-emerald-400" : undefined}
+              pie={`${numero(rfid.sinEtiquetar)} sin tag`}
+              ayuda={AYUDAS.etiquetadas}
+              onAyuda={() => setAyuda({ etiqueta: "Con tag RFID", ayuda: AYUDAS.etiquetadas })} />
         <Dato etiqueta="Por revisar" valor={numero(resumen.porRevisar)}
               tono={resumen.porRevisar ? "text-amber-600 dark:text-amber-500" : undefined} pie="renglones marcados"
               ayuda={AYUDAS.revisar}
@@ -287,9 +378,19 @@ export default function PanelBodega() {
         </DialogContent>
       </Dialog>
 
-      <Tabs defaultValue="inventario">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-3">
           <TabsTrigger value="inventario"><Package className="mr-1.5 h-4 w-4" />Inventario</TabsTrigger>
+          <TabsTrigger value="portal"><RadioTower className="mr-1.5 h-4 w-4" />Portal</TabsTrigger>
+          <TabsTrigger value="etiquetas">
+            <Tag className="mr-1.5 h-4 w-4" />Etiquetas
+            {rfid.sinEtiquetar > 0 && (
+              <span className="ml-1.5 rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
+                {numero(rfid.sinEtiquetar)}
+              </span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="piezas"><Boxes className="mr-1.5 h-4 w-4" />Piezas</TabsTrigger>
           <TabsTrigger value="eventos"><Boxes className="mr-1.5 h-4 w-4" />En eventos</TabsTrigger>
           <TabsTrigger value="novedades">
             <ClipboardList className="mr-1.5 h-4 w-4" />Novedades
@@ -418,6 +519,50 @@ export default function PanelBodega() {
           <p className="mt-2 text-[11px] text-muted-foreground">
             {numero(lista.length)} renglón(es). La flecha hacia arriba saca de bodega; la de abajo devuelve.
           </p>
+        </TabsContent>
+
+        {/* ---------------- portal rfid ---------------- */}
+        <TabsContent value="portal">
+          <PortalRfid
+            unidades={unidades}
+            proyectos={projects}
+            precioPorActivo={precioPorActivo}
+            puedeVerValores={puedeVerValores}
+            escucharPortal={escucharPortal}
+            onMover={moverPorEpc}
+            onNovedad={guardarNovedad}
+            onTerminar={recargarTodo}
+          />
+        </TabsContent>
+
+        {/* ---------------- etiquetado ---------------- */}
+        <TabsContent value="etiquetas">
+          <PanelEtiquetado
+            etiquetado={etiquetado}
+            unidades={unidades}
+            categorias={categorias}
+            cargando={cargandoRfid}
+            puedeVerValores={puedeVerValores}
+            onEtiquetar={setEnrolando}
+            onVerUnidades={(r) => {
+              setSoloRenglon({ activoId: r.activo_id, elemento: r.elemento });
+              setTab("piezas");
+            }}
+          />
+        </TabsContent>
+
+        {/* ---------------- piezas ---------------- */}
+        <TabsContent value="piezas">
+          <PanelUnidades
+            unidades={unidades}
+            categorias={categorias}
+            cargando={cargandoRfid}
+            filtroInicial={soloRenglon}
+            onLimpiarFiltro={() => setSoloRenglon(null)}
+            onRetirar={retirarUnidad}
+            onReactivar={reactivarUnidad}
+            historial={historialUnidad}
+          />
         </TabsContent>
 
         {/* ---------------- en eventos ---------------- */}
@@ -611,7 +756,18 @@ export default function PanelBodega() {
         abierto={escaneando}
         onCerrar={() => setEscaneando(false)}
         onGuardar={registrarMovimiento}
-        onTerminar={recargar}
+        onTerminar={recargarTodo}
+      />
+
+      <EnrolarDialog
+        renglon={renglonEnrolando}
+        unidadesDelRenglon={unidadesDelRenglon}
+        codigosUsados={codigosUsados}
+        antimetalLibres={antimetalLibres}
+        abierto={!!enrolando}
+        onCerrar={() => setEnrolando(null)}
+        onEnrolar={enrolar}
+        onRetirar={retirarUnidad}
       />
 
       <ActivoDialog

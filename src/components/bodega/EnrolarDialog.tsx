@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Check, X, Loader2, Tag, Magnet, FileText, Trash2, Pause, Play } from "lucide-react";
+import {
+  Check, X, Loader2, Tag, Magnet, FileText, Trash2, Pause, Play, Boxes,
+} from "lucide-react";
 import {
   Etiquetado, NuevaUnidad, TipoTag, Unidad,
   normalizarEpc, sugerirCodigoInterno,
@@ -41,6 +43,9 @@ interface Props {
   onCerrar: () => void;
   onEnrolar: (datos: NuevaUnidad) => Promise<boolean>;
   onRetirar: (id: string, motivo: string) => Promise<boolean>;
+  /** Lleva a ver las piezas del renglon. La pregunta que sigue a un tag
+   *  puesto siempre es la misma: y donde quedo. */
+  onVerPiezas: (renglon: Etiquetado) => void;
 }
 
 /** Un EPC de fabrica Gen2 son 24 caracteres hex. Cualquier otra cosa se avisa. */
@@ -48,7 +53,7 @@ const pareceEpcDeFabrica = (epc: string) => /^[0-9A-F]{16,32}$/.test(epc) && epc
 
 export function EnrolarDialog({
   renglon, unidadesDelRenglon, codigosUsados, antimetalLibres,
-  abierto, onCerrar, onEnrolar, onRetirar,
+  abierto, onCerrar, onEnrolar, onRetirar, onVerPiezas,
 }: Props) {
   const [tipoTag, setTipoTag] = useState<TipoTag>("papel");
   const [ubicacion, setUbicacion] = useState("");
@@ -350,9 +355,27 @@ export function EnrolarDialog({
             </div>
           )}
 
-          <Button className="w-full" onClick={onCerrar}>
-            {faltan > 0 ? `Terminar (faltan ${faltan})` : "Renglón completo"}
-          </Button>
+          {faltan > 0 ? (
+            <Button className="w-full" onClick={onCerrar}>
+              Terminar (faltan {faltan})
+            </Button>
+          ) : (
+            <div className="space-y-2">
+              <p className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+                Renglón completo: sus {renglon.cantidad_total} unidad(es) ya tienen tag. A partir
+                de ahora cada una vive en la pestaña <span className="font-medium">Piezas</span>,
+                con su propio estado y su hoja de vida.
+              </p>
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1" onClick={onCerrar}>
+                  Seguir etiquetando
+                </Button>
+                <Button className="flex-1" onClick={() => onVerPiezas(renglon)}>
+                  <Boxes className="mr-1.5 h-4 w-4" />Ver las piezas
+                </Button>
+              </div>
+            </div>
+          )}
 
           <p className="text-[11px] text-muted-foreground">
             Asignar un tag no mueve inventario: la pieza ya era de la empresa. Solo queda

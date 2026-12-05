@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Search, Loader2, Tag, Magnet, ArrowUpRight } from "lucide-react";
+import { Search, Loader2, Tag, Magnet, ArrowUpRight, Check } from "lucide-react";
 import { Etiquetado, Unidad } from "@/hooks/useBodegaRfid";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +34,17 @@ interface Props {
   categorias: string[];
   cargando: boolean;
   puedeVerValores: boolean;
+  /**
+   * Los renglones que se tocaron en esta sesion de etiquetado.
+   *
+   * Sin esto, el renglon al que le acabas de poner el ultimo tag deja de
+   * cumplir el filtro "falta algo por etiquetar" y se sale solo de la lista.
+   * Etiquetando en serie eso es lo peor que puede pasar: la fila se desvanece
+   * justo despues de tocarla, se pierde el punto donde ibas, y no queda
+   * ninguna senal de que funciono. Asi que lo que completas se queda a la
+   * vista hasta que recargues.
+   */
+  tocadosEnLaSesion: Set<string>;
   onEtiquetar: (renglon: Etiquetado) => void;
   onVerUnidades: (renglon: Etiquetado) => void;
 }
@@ -41,7 +52,8 @@ interface Props {
 type Orden = "prioridad" | "faltan" | "nombre";
 
 export function PanelEtiquetado({
-  etiquetado, unidades, categorias, cargando, puedeVerValores, onEtiquetar, onVerUnidades,
+  etiquetado, unidades, categorias, cargando, puedeVerValores,
+  tocadosEnLaSesion, onEtiquetar, onVerUnidades,
 }: Props) {
   const [busca, setBusca] = useState("");
   const [categoria, setCategoria] = useState("todas");
@@ -62,7 +74,9 @@ export function PanelEtiquetado({
     const t = busca.trim().toLowerCase();
     const filas = etiquetado.filter((e) => {
       if (categoria !== "todas" && e.categoria !== categoria) return false;
-      if (avance === "pendientes" && e.sin_etiquetar <= 0) return false;
+      // El que acabas de completar se queda, aunque ya no "falte".
+      if (avance === "pendientes" && e.sin_etiquetar <= 0 && !tocadosEnLaSesion.has(e.activo_id))
+        return false;
       if (avance === "empezados" && !(e.etiquetadas > 0 && e.sin_etiquetar > 0)) return false;
       if (avance === "completos" && e.sin_etiquetar > 0) return false;
       if (avance === "sin_empezar" && e.etiquetadas > 0) return false;
@@ -87,7 +101,12 @@ export function PanelEtiquetado({
         y.sin_etiquetar - x.sin_etiquetar ||
         porNombre(x, y)
     );
-  }, [avance, busca, categoria, etiquetado, orden]);
+  }, [avance, busca, categoria, etiquetado, orden, tocadosEnLaSesion]);
+
+  /** Cuantos de los visibles son renglones completados en esta sesion. */
+  const completadosVisibles = lista.filter(
+    (e) => e.sin_etiquetar === 0 && tocadosEnLaSesion.has(e.activo_id)
+  ).length;
 
   return (
     <div>
@@ -203,10 +222,15 @@ export function PanelEtiquetado({
                             <Tag className="mr-1.5 h-3.5 w-3.5" />Etiquetar
                           </Button>
                         ) : (
-                          <Badge variant="outline"
-                                 className="border-emerald-500/40 text-emerald-700 dark:text-emerald-400">
-                            completo
-                          </Badge>
+                          // Completo no es un callejon sin salida: la pregunta
+                          // inmediata despues de poner el ultimo tag es "y
+                          // donde quedo", asi que la insignia lleva alli.
+                          <Button size="sm" variant="outline"
+                                  className="h-7 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                  onClick={() => onVerUnidades(e)}>
+                            <Check className="mr-1.5 h-3.5 w-3.5" />
+                            {tocadosEnLaSesion.has(e.activo_id) ? "Listo · ver pieza" : "Ver piezas"}
+                          </Button>
                         )}
                       </div>
                     </td>
@@ -219,6 +243,13 @@ export function PanelEtiquetado({
       )}
 
       <div className="mt-2 space-y-1">
+        {completadosVisibles > 0 && (
+          <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+            {completadosVisibles} renglón(es) que acabas de completar siguen en la lista a
+            propósito, para que no se te pierda el punto donde ibas. Al recargar salen de aquí y
+            quedan en Piezas.
+          </p>
+        )}
         <p className="text-[11px] text-muted-foreground">
           {numero(lista.length)} renglón(es).{" "}
           {puedeVerValores

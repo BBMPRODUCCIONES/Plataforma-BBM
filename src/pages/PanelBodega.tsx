@@ -164,6 +164,16 @@ export default function PanelBodega() {
   const [tab, setTab] = useState("inventario");
   const [enrolando, setEnrolando] = useState<Etiquetado | null>(null);
   const [soloRenglon, setSoloRenglon] = useState<{ activoId: string; elemento: string } | null>(null);
+  /**
+   * Los renglones que se tocaron etiquetando, desde que se abrio el panel.
+   *
+   * Existe para que el renglon al que le pones el ultimo tag no se salga solo
+   * de la lista de trabajo: deja de "faltarle algo", el filtro lo descarta y
+   * la fila se evapora justo despues de tocarla. Etiquetando 3.000 unidades
+   * eso hace perder el punto donde ibas y no deja ninguna senal de que
+   * funciono. Se limpia al recargar, que es cuando ya no estorba.
+   */
+  const [tocadosEnLaSesion, setTocadosEnLaSesion] = useState<Set<string>>(new Set());
 
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -254,8 +264,18 @@ export default function PanelBodega() {
    * pantalla diciendo dos verdades distintas sobre el mismo equipo.
    */
   const recargarTodo = useCallback(async () => {
+    setTocadosEnLaSesion(new Set());
     await Promise.all([recargar(), recargarRfid()]);
   }, [recargar, recargarRfid]);
+
+  const enrolarYRecordar = useCallback(
+    async (datos: Parameters<typeof enrolar>[0]) => {
+      const ok = await enrolar(datos);
+      if (ok) setTocadosEnLaSesion((s) => new Set(s).add(datos.activo_id));
+      return ok;
+    },
+    [enrolar]
+  );
 
   const retirarUnidad = useCallback(
     (id: string, motivo: string) => guardarUnidad(id, { retirada: true, retirada_motivo: motivo }),
@@ -543,6 +563,7 @@ export default function PanelBodega() {
             categorias={categorias}
             cargando={cargandoRfid}
             puedeVerValores={puedeVerValores}
+            tocadosEnLaSesion={tocadosEnLaSesion}
             onEtiquetar={setEnrolando}
             onVerUnidades={(r) => {
               setSoloRenglon({ activoId: r.activo_id, elemento: r.elemento });
@@ -766,8 +787,13 @@ export default function PanelBodega() {
         antimetalLibres={antimetalLibres}
         abierto={!!enrolando}
         onCerrar={() => setEnrolando(null)}
-        onEnrolar={enrolar}
+        onEnrolar={enrolarYRecordar}
         onRetirar={retirarUnidad}
+        onVerPiezas={(r) => {
+          setEnrolando(null);
+          setSoloRenglon({ activoId: r.activo_id, elemento: r.elemento });
+          setTab("piezas");
+        }}
       />
 
       <ActivoDialog

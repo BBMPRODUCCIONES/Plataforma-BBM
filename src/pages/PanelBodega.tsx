@@ -15,6 +15,7 @@ import {
 import {
   Plus, Search, Loader2, ArrowUpRight, ArrowDownLeft, AlertTriangle, ScanLine, ClipboardList,
   Package, Wrench, History, Boxes, RefreshCw, HelpCircle, ListTodo, Tag, RadioTower, Barcode,
+  Eye, EyeOff,
 } from "lucide-react";
 import { useBodega, Activo } from "@/hooks/useBodega";
 import { useBodegaRfid, Etiquetado } from "@/hooks/useBodegaRfid";
@@ -175,6 +176,49 @@ export default function PanelBodega() {
    */
   const [tocadosEnLaSesion, setTocadosEnLaSesion] = useState<Set<string>>(new Set());
 
+  /**
+   * Tapar las cifras en pantalla.
+   *
+   * No es un permiso: quien llega aqui ya puede verlas, y la base se las
+   * sigue mandando. Es para el momento en que la pantalla deja de ser
+   * privada -- mostrarle el panel a alguien en bodega, proyectar en una
+   * reunion, mandar una captura -- y lo ultimo que uno quiere es que lo
+   * primero que se vea sea cuanto vale el inventario.
+   *
+   * Se recuerda entre recargas a proposito: si se olvidara al refrescar, en
+   * mitad de una capacitacion las cifras volverian solas a la pantalla.
+   */
+  const [ocultarCifras, setOcultarCifras] = useState(() => {
+    try {
+      return localStorage.getItem("bbm-bodega-ocultar-cifras") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const alternarCifras = useCallback(() => {
+    setOcultarCifras((v) => {
+      const nuevo = !v;
+      try {
+        localStorage.setItem("bbm-bodega-ocultar-cifras", nuevo ? "1" : "0");
+      } catch {
+        /* sin almacenamiento el interruptor sigue sirviendo, solo no se recuerda */
+      }
+      // La pestana Valor es solo cifras: dejarla abierta y vacia se veria
+      // como que el panel se rompio.
+      if (nuevo) setTab((t) => (t === "valor" ? "inventario" : t));
+      return nuevo;
+    });
+  }, []);
+
+  /**
+   * Lo que la PANTALLA muestra, que no es lo mismo que lo que el usuario
+   * tiene permiso de ver. Todo lo que pinta dinero mira esto; la logica de
+   * guardado sigue mirando el permiso de verdad, para que tapar las cifras
+   * nunca pueda borrarlas.
+   */
+  const mostrarValores = puedeVerValores && !ocultarCifras;
+
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
     return activos.filter((a) => {
@@ -300,6 +344,18 @@ export default function PanelBodega() {
         description="Qué tenemos, qué está en la calle y qué queda libre."
         actions={
           <div className="flex gap-2">
+            {puedeVerValores && (
+              <Button variant={ocultarCifras ? "secondary" : "outline"} size="sm"
+                      onClick={alternarCifras}
+                      title={ocultarCifras
+                        ? "Mostrar las cifras otra vez"
+                        : "Tapar las cifras en pantalla (no cambia permisos)"}
+                      aria-pressed={ocultarCifras}>
+                {ocultarCifras
+                  ? <><EyeOff className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Cifras ocultas</span></>
+                  : <Eye className="h-4 w-4" />}
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => void recargarTodo()}
                     disabled={cargando || cargandoRfid}>
               <RefreshCw className={cn("h-4 w-4", (cargando || cargandoRfid) && "animate-spin")} />
@@ -353,7 +409,7 @@ export default function PanelBodega() {
         <Dato etiqueta="En taller" valor={numero(resumen.enMantenimiento)}
               ayuda={AYUDAS.enTaller}
               onAyuda={() => setAyuda({ etiqueta: "En taller", ayuda: AYUDAS.enTaller })} />
-        {puedeVerValores && (
+        {mostrarValores && (
           <Dato etiqueta="Valor de compra" valor={pesos(resumen.valorCompra)} pie={`mercado ${pesos(resumen.valorMercado)}`}
                 ayuda={AYUDAS.valor}
                 onAyuda={() => setAyuda({ etiqueta: "Valor de compra", ayuda: AYUDAS.valor })} />
@@ -365,7 +421,7 @@ export default function PanelBodega() {
               onAyuda={() => setAyuda({ etiqueta: "Novedades", ayuda: AYUDAS.novedades })} />
         <Dato etiqueta="Observaciones" valor={numero(resumen.observacionesAbiertas)}
               tono={resumen.observacionesAbiertas ? "text-emerald-600 dark:text-emerald-400" : undefined}
-              pie={puedeVerValores && resumen.porComprarEstimado > 0
+              pie={mostrarValores && resumen.porComprarEstimado > 0
                 ? `${pesos(resumen.porComprarEstimado)} por comprar`
                 : "abiertas"}
               ayuda={AYUDAS.observaciones}
@@ -398,6 +454,21 @@ export default function PanelBodega() {
         </DialogContent>
       </Dialog>
 
+      {ocultarCifras && puedeVerValores && (
+        <Card className="mb-3 border-border">
+          <CardContent className="flex flex-wrap items-center justify-between gap-2 p-2.5 text-sm">
+            <span className="flex items-center gap-2 text-muted-foreground">
+              <EyeOff className="h-4 w-4" />
+              Las cifras están tapadas en tu pantalla. Nadie perdió permisos y nada cambió en la
+              base.
+            </span>
+            <Button size="sm" variant="outline" className="h-7" onClick={alternarCifras}>
+              <Eye className="mr-1.5 h-3.5 w-3.5" />Mostrar
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-3">
           <TabsTrigger value="inventario"><Package className="mr-1.5 h-4 w-4" />Inventario</TabsTrigger>
@@ -429,7 +500,7 @@ export default function PanelBodega() {
             )}
           </TabsTrigger>
           <TabsTrigger value="movimientos"><History className="mr-1.5 h-4 w-4" />Movimientos</TabsTrigger>
-          {puedeVerValores && (
+          {mostrarValores && (
             <TabsTrigger value="valor"><Wrench className="mr-1.5 h-4 w-4" />Valor</TabsTrigger>
           )}
         </TabsList>
@@ -482,7 +553,7 @@ export default function PanelBodega() {
                     <th className="p-2 text-right">Libre</th>
                     <th className="p-2 text-right">Afuera</th>
                     <th className="p-2">Estado</th>
-                    {puedeVerValores && <th className="p-2 text-right">Valor</th>}
+                    {mostrarValores && <th className="p-2 text-right">Valor</th>}
                     <th className="p-2"></th>
                   </tr>
                 </thead>
@@ -505,7 +576,7 @@ export default function PanelBodega() {
                       <td className="p-2 text-right font-semibold tabular-nums">{a.disponible}</td>
                       <td className="p-2 text-right tabular-nums text-muted-foreground">{a.en_evento || "—"}</td>
                       <td className="p-2">{badgeEstado(a)}</td>
-                      {puedeVerValores && (
+                      {mostrarValores && (
                         <td className="p-2 text-right text-xs tabular-nums text-muted-foreground">
                           {pesos(Number(a.precio_unitario ?? 0) * a.cantidad_total)}
                         </td>
@@ -547,7 +618,7 @@ export default function PanelBodega() {
             unidades={unidades}
             proyectos={projects}
             precioPorActivo={precioPorActivo}
-            puedeVerValores={puedeVerValores}
+            puedeVerValores={mostrarValores}
             escucharPortal={escucharPortal}
             onMover={moverPorEpc}
             onNovedad={guardarNovedad}
@@ -562,7 +633,7 @@ export default function PanelBodega() {
             unidades={unidades}
             categorias={categorias}
             cargando={cargandoRfid}
-            puedeVerValores={puedeVerValores}
+            puedeVerValores={mostrarValores}
             tocadosEnLaSesion={tocadosEnLaSesion}
             onEtiquetar={setEnrolando}
             onVerUnidades={(r) => {
@@ -638,7 +709,7 @@ export default function PanelBodega() {
         <TabsContent value="observaciones">
           <PanelObservaciones
             observaciones={observacionesGenerales}
-            puedeVerValores={puedeVerValores}
+            puedeVerValores={mostrarValores}
             firmarFotos={firmarFotos}
             onResolver={resolverNovedad}
             onNueva={() => setObservacionAbierta(true)}
@@ -694,7 +765,7 @@ export default function PanelBodega() {
         </TabsContent>
 
         {/* ---------------- valor ---------------- */}
-        {puedeVerValores && (
+        {mostrarValores && (
         <TabsContent value="valor">
           <div className="mobile-scroll-container rounded-lg border border-border">
             <table className="w-full min-w-[640px] text-sm">
@@ -766,7 +837,7 @@ export default function PanelBodega() {
 
       <ObservacionDialog
         abierto={observacionAbierta}
-        puedeVerValores={puedeVerValores}
+        puedeVerValores={mostrarValores}
         onCerrar={() => setObservacionAbierta(false)}
         onGuardar={guardarNovedad}
       />
@@ -797,7 +868,7 @@ export default function PanelBodega() {
       />
 
       <ActivoDialog
-        puedeVerValores={puedeVerValores}
+        puedeVerValores={mostrarValores}
         activo={editando}
         categorias={categorias}
         abierto={!!editando || creando}

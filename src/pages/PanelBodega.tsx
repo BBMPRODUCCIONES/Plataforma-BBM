@@ -27,7 +27,6 @@ import { NovedadDialog } from "@/components/bodega/NovedadDialog";
 import { PanelNovedades } from "@/components/bodega/PanelNovedades";
 import { ObservacionDialog } from "@/components/bodega/ObservacionDialog";
 import { PanelObservaciones } from "@/components/bodega/PanelObservaciones";
-import { PanelEtiquetado } from "@/components/bodega/PanelEtiquetado";
 import { PanelUnidades } from "@/components/bodega/PanelUnidades";
 import { PortalRfid } from "@/components/bodega/PortalRfid";
 import { EnrolarDialog } from "@/components/bodega/EnrolarDialog";
@@ -143,7 +142,7 @@ export default function PanelBodega() {
   const {
     unidades, etiquetado, resumen: rfid, cargando: cargandoRfid, error: errorRfid,
     recargar: recargarRfid, enrolar, guardarUnidad, moverPorEpc, escucharPortal, historialUnidad,
-    codigosUsados,
+    codigosUsados, consultar,
   } = useBodegaRfid();
 
   const [ayuda, setAyuda] = useState<{ etiqueta: string; ayuda: Ayuda } | null>(null);
@@ -152,6 +151,7 @@ export default function PanelBodega() {
   const [busca, setBusca] = useState("");
   const [categoria, setCategoria] = useState("todas");
   const [estado, setEstado] = useState("todos");
+  const [orden, setOrden] = useState("categoria");
 
   const [movDe, setMovDe] = useState<{ activo: Activo; tipo: "salida" | "entrada" } | null>(null);
   const [escaneando, setEscaneando] = useState(false);
@@ -219,9 +219,23 @@ export default function PanelBodega() {
    */
   const mostrarValores = puedeVerValores && !ocultarCifras;
 
+  /**
+   * El avance de etiquetado de cada renglon.
+   *
+   * Vive junto al inventario y no en una pestana aparte porque son la misma
+   * lista de renglones con columnas distintas: "cuantos pares LED tengo
+   * libres" y "a cuantos les falta tag" se preguntan sobre la misma fila.
+   * Ademas etiquetar es un trabajo con final: el dia que las 3.021 unidades
+   * tengan tag, una pestana dedicada no serviria para nada.
+   */
+  const etiquetadoPorActivo = useMemo(
+    () => new Map(etiquetado.map((e) => [e.activo_id, e])),
+    [etiquetado]
+  );
+
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
-    return activos.filter((a) => {
+    const filas = activos.filter((a) => {
       if (!a.activo) return false;
       if (categoria !== "todas" && a.categoria !== categoria) return false;
       if (estado === "disponibles" && a.disponible <= 0) return false;
@@ -229,6 +243,17 @@ export default function PanelBodega() {
       if (estado === "mantenimiento" && a.en_mantenimiento <= 0) return false;
       if (estado === "revisar" && !a.revisar) return false;
       if (estado === "agotados" && a.disponible > 0) return false;
+
+      // Filtros de etiquetado. El renglon que acabas de completar se queda
+      // en la lista aunque ya no le falte: si se evaporara al poner el
+      // ultimo tag, se perderia el punto donde ibas.
+      const e = etiquetadoPorActivo.get(a.id);
+      const falta = e ? e.sin_etiquetar > 0 : a.cantidad_total > 0;
+      const tocado = tocadosEnLaSesion.has(a.id);
+      if (estado === "sin_tag" && !falta && !tocado) return false;
+      if (estado === "sin_empezar" && (!e || e.etiquetadas > 0)) return false;
+      if (estado === "con_tag" && falta) return false;
+
       if (!t) return true;
       return (
         a.elemento.toLowerCase().includes(t) ||
@@ -236,7 +261,22 @@ export default function PanelBodega() {
         a.categoria.toLowerCase().includes(t)
       );
     });
-  }, [activos, busca, categoria, estado]);
+
+    if (orden === "categoria") return filas;
+
+    const sinTag = (a: Activo) => etiquetadoPorActivo.get(a.id)?.sin_etiquetar ?? a.cantidad_total;
+    const valorSinTag = (a: Activo) =>
+      Number(etiquetadoPorActivo.get(a.id)?.valor_sin_etiquetar ?? 0);
+    const porNombre = (x: Activo, y: Activo) => x.elemento.localeCompare(y.elemento, "es");
+
+    const copia = [...filas];
+    if (orden === "nombre") return copia.sort(porNombre);
+    if (orden === "falta_tag") return copia.sort((x, y) => sinTag(y) - sinTag(x) || porNombre(x, y));
+    // valor_sin_tag: lo que mas conviene etiquetar primero
+    return copia.sort(
+      (x, y) => valorSinTag(y) - valorSinTag(x) || sinTag(y) - sinTag(x) || porNombre(x, y)
+    );
+  }, [activos, busca, categoria, estado, etiquetadoPorActivo, orden, tocadosEnLaSesion]);
 
   /** Lo que esta en la calle, agrupado por evento. */
   const porEvento = useMemo(() => {
@@ -321,6 +361,23 @@ export default function PanelBodega() {
     [enrolar]
   );
 
+  /**
+   * Guardar un renglon y refrescar las dos capas.
+   *
+   * guardarActivo recarga el inventario por renglones, pero el etiquetado y
+   * las piezas salen de otras dos consultas. Sin esto, corregir el codigo de
+   * barras de un equipo lo dejaba con el codigo viejo en Etiquetas y en
+   * Piezas, y al buscarlo por el codigo nuevo no aparecia.
+   */
+  const guardarActivoYRecargar = useCallback(
+    async (datos: Parameters<typeof guardarActivo>[0], id?: string) => {
+      const ok = await guardarActivo(datos, id);
+      if (ok) await recargarRfid();
+      return ok;
+    },
+    [guardarActivo, recargarRfid]
+  );
+
   const retirarUnidad = useCallback(
     (id: string, motivo: string) => guardarUnidad(id, { retirada: true, retirada_motivo: motivo }),
     [guardarUnidad]
@@ -329,6 +386,33 @@ export default function PanelBodega() {
     (id: string) => guardarUnidad(id, { retirada: false, retirada_motivo: null }),
     [guardarUnidad]
   );
+
+  /**
+   * El avance de etiquetado de un renglon, en una celda.
+   *
+   * Sin tags todavia no se dibuja nada: una barra vacia en 1.163 filas seria
+   * ruido. Lo que se ve es lo que ya tiene algo, y lo completo en verde.
+   */
+  const celdaTag = (a: Activo) => {
+    const e = etiquetadoPorActivo.get(a.id);
+    if (!e || a.cantidad_total <= 0) return <span className="text-xs text-muted-foreground">—</span>;
+    if (e.etiquetadas === 0) {
+      return <span className="text-xs text-muted-foreground">sin tag</span>;
+    }
+    const completo = e.sin_etiquetar === 0;
+    return (
+      <span className="flex items-center gap-2">
+        <span className="h-1.5 w-14 shrink-0 overflow-hidden rounded-sm bg-muted">
+          <span className={cn("block h-full rounded-sm", completo ? "bg-emerald-500" : "bg-primary")}
+                style={{ width: `${(e.etiquetadas / a.cantidad_total) * 100}%` }} />
+        </span>
+        <span className={cn("text-xs tabular-nums",
+                            completo ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>
+          {e.etiquetadas}/{a.cantidad_total}
+        </span>
+      </span>
+    );
+  };
 
   const badgeEstado = (a: Activo) => {
     if (a.disponible > 0) return <Badge variant="outline" className="border-emerald-500/40 text-emerald-700 dark:text-emerald-400">{a.disponible} libre</Badge>;
@@ -473,14 +557,6 @@ export default function PanelBodega() {
         <TabsList className="mb-3">
           <TabsTrigger value="inventario"><Package className="mr-1.5 h-4 w-4" />Inventario</TabsTrigger>
           <TabsTrigger value="portal"><RadioTower className="mr-1.5 h-4 w-4" />Portal</TabsTrigger>
-          <TabsTrigger value="etiquetas">
-            <Tag className="mr-1.5 h-4 w-4" />Etiquetas
-            {rfid.sinEtiquetar > 0 && (
-              <span className="ml-1.5 rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
-                {numero(rfid.sinEtiquetar)}
-              </span>
-            )}
-          </TabsTrigger>
           <TabsTrigger value="piezas"><Boxes className="mr-1.5 h-4 w-4" />Piezas</TabsTrigger>
           <TabsTrigger value="eventos"><Boxes className="mr-1.5 h-4 w-4" />En eventos</TabsTrigger>
           <TabsTrigger value="novedades">
@@ -529,6 +605,20 @@ export default function PanelBodega() {
                 <SelectItem value="agotados">Sin nada libre</SelectItem>
                 <SelectItem value="mantenimiento">En taller</SelectItem>
                 <SelectItem value="revisar">Por revisar</SelectItem>
+                <SelectItem value="sin_tag">Le falta tag RFID</SelectItem>
+                <SelectItem value="sin_empezar">Sin ningún tag</SelectItem>
+                <SelectItem value="con_tag">Ya tiene todos sus tags</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={orden} onValueChange={setOrden}>
+              <SelectTrigger className="w-[185px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="categoria">Por categoría</SelectItem>
+                <SelectItem value="nombre">Por nombre</SelectItem>
+                <SelectItem value="falta_tag">Lo que más falta por etiquetar</SelectItem>
+                {mostrarValores && (
+                  <SelectItem value="valor_sin_tag">Lo que más vale sin etiquetar</SelectItem>
+                )}
               </SelectContent>
             </Select>
           </div>
@@ -553,6 +643,7 @@ export default function PanelBodega() {
                     <th className="p-2 text-right">Libre</th>
                     <th className="p-2 text-right">Afuera</th>
                     <th className="p-2">Estado</th>
+                    <th className="p-2">Tag RFID</th>
                     {mostrarValores && <th className="p-2 text-right">Valor</th>}
                     <th className="p-2"></th>
                   </tr>
@@ -576,6 +667,7 @@ export default function PanelBodega() {
                       <td className="p-2 text-right font-semibold tabular-nums">{a.disponible}</td>
                       <td className="p-2 text-right tabular-nums text-muted-foreground">{a.en_evento || "—"}</td>
                       <td className="p-2">{badgeEstado(a)}</td>
+                      <td className="p-2">{celdaTag(a)}</td>
                       {mostrarValores && (
                         <td className="p-2 text-right text-xs tabular-nums text-muted-foreground">
                           {pesos(Number(a.precio_unitario ?? 0) * a.cantidad_total)}
@@ -594,6 +686,19 @@ export default function PanelBodega() {
                             <ArrowDownLeft className="h-3.5 w-3.5" />
                           </Button>
                           <Button size="sm" variant="outline" className="h-7 px-2"
+                                  title={(etiquetadoPorActivo.get(a.id)?.sin_etiquetar ?? a.cantidad_total) > 0
+                                    ? "Asignar tags RFID a este equipo"
+                                    : "Ver las piezas etiquetadas"}
+                                  onClick={() => {
+                                    const e = etiquetadoPorActivo.get(a.id);
+                                    if (!e) return;
+                                    if (e.sin_etiquetar > 0) { setEnrolando(e); return; }
+                                    setSoloRenglon({ activoId: a.id, elemento: a.elemento });
+                                    setTab("piezas");
+                                  }}>
+                            <Tag className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button size="sm" variant="outline" className="h-7 px-2"
                                   title="Reportar novedad"
                                   onClick={() => setNovedadDe(a)}>
                             <AlertTriangle className={cn("h-3.5 w-3.5",
@@ -608,7 +713,8 @@ export default function PanelBodega() {
             </div>
           )}
           <p className="mt-2 text-[11px] text-muted-foreground">
-            {numero(lista.length)} renglón(es). La flecha hacia arriba saca de bodega; la de abajo devuelve.
+            {numero(lista.length)} renglón(es). La flecha hacia arriba saca de bodega, la de abajo
+            devuelve, y la etiqueta asigna tags RFID a las unidades del renglón.
           </p>
         </TabsContent>
 
@@ -621,27 +727,12 @@ export default function PanelBodega() {
             puedeVerValores={mostrarValores}
             escucharPortal={escucharPortal}
             onMover={moverPorEpc}
+            onConsultar={consultar}
             onNovedad={guardarNovedad}
             onTerminar={recargarTodo}
           />
         </TabsContent>
 
-        {/* ---------------- etiquetado ---------------- */}
-        <TabsContent value="etiquetas">
-          <PanelEtiquetado
-            etiquetado={etiquetado}
-            unidades={unidades}
-            categorias={categorias}
-            cargando={cargandoRfid}
-            puedeVerValores={mostrarValores}
-            tocadosEnLaSesion={tocadosEnLaSesion}
-            onEtiquetar={setEnrolando}
-            onVerUnidades={(r) => {
-              setSoloRenglon({ activoId: r.activo_id, elemento: r.elemento });
-              setTab("piezas");
-            }}
-          />
-        </TabsContent>
 
         {/* ---------------- piezas ---------------- */}
         <TabsContent value="piezas">
@@ -873,7 +964,7 @@ export default function PanelBodega() {
         categorias={categorias}
         abierto={!!editando || creando}
         onCerrar={() => { setEditando(null); setCreando(false); }}
-        onGuardar={guardarActivo}
+        onGuardar={guardarActivoYRecargar}
       />
     </Layout>
   );

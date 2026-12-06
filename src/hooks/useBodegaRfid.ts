@@ -417,7 +417,12 @@ export function useBodegaRfid() {
       return {
         estado: "movido",
         unidad,
-        texto: `${unidad.elemento}${unidad.codigo_interno ? ` · ${unidad.codigo_interno}` : ""}`,
+        // El codigo de barras va en el aviso porque es el numero que la gente
+        // de bodega reconoce: lo lleva pegado el equipo desde antes del RFID.
+        // El codigo impreso del tag todavia no le dice nada a nadie.
+        texto: [unidad.elemento, unidad.activo_codigo, unidad.codigo_interno]
+          .filter(Boolean)
+          .join(" · "),
       };
     },
     [anotarLectura, nombreDelResponsable, porEpc, user]
@@ -445,6 +450,18 @@ export function useBodegaRfid() {
       void supabase.removeChannel(canal);
     };
   }, []);
+
+  /**
+   * Que equipo es este tag. No mueve inventario ni escribe nada.
+   *
+   * Acepta el EPC o el codigo impreso al lado del tag, porque en bodega se
+   * va a preguntar de las dos formas: con el lector cuando funciona, y con
+   * los ojos cuando no.
+   */
+  const consultar = useCallback(
+    (codigo: string) => porEpc.get(normalizarEpc(codigo)),
+    [porEpc]
+  );
 
   /** Las piezas de un evento, para cerrar la salida o la entrada contra ellas. */
   const unidadesDeEvento = useCallback(
@@ -496,6 +513,7 @@ export function useBodegaRfid() {
     enrolar,
     guardarUnidad,
     moverPorEpc,
+    consultar,
     escucharPortal,
     unidadesDeEvento,
     historialUnidad,

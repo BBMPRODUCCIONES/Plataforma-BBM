@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/select";
 import {
   ArrowUpRight, ArrowDownLeft, Check, X, Loader2, Radio, RadioTower,
-  Hand, AlertTriangle, ListChecks, Magnet, Pause, Play,
+  Hand, AlertTriangle, ListChecks, Magnet, Pause, Play, Search, Barcode, MapPin,
 } from "lucide-react";
 import {
   Lectura, ResultadoLectura, Unidad, nuevaSesion, usePortalEscuchado,
@@ -48,7 +48,26 @@ import { cn } from "@/lib/utils";
 const pesos = (v: number) =>
   new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(v || 0);
 
-type Modo = "salida" | "entrada";
+/**
+ * Consultar no mueve nada: lee un tag y dice de que equipo es.
+ *
+ * Hace falta porque el codigo impreso (BBMEN00002) no le dice nada a nadie
+ * todavia. El numero que la gente de bodega reconoce es el del codigo de
+ * barras, el que lleva pegado el equipo desde siempre, y la pregunta diaria
+ * va a ser "este tag, de que es".
+ */
+type Modo = "salida" | "entrada" | "consulta";
+
+/** Lo que se muestra de una pieza que paso. Tres datos, tres publicos:
+ *  el nombre para el humano, el codigo de barras para quien ya conoce el
+ *  inventario, y el codigo impreso para encontrarla con los ojos. */
+interface Paso {
+  id: string;
+  elemento: string;
+  codigoBarras: string;
+  codigoInterno: string | null;
+  manual: boolean;
+}
 
 interface Props {
   unidades: Unidad[];
@@ -72,17 +91,21 @@ interface Props {
   ) => Promise<ResultadoLectura>;
   onNovedad: (datos: NuevaNovedad) => Promise<boolean>;
   onTerminar: () => void;
+  /** Busca una pieza por su tag o por su codigo impreso. No mueve nada. */
+  onConsultar: (codigo: string) => Unidad | undefined;
 }
 
 export function PortalRfid({
   unidades, proyectos, precioPorActivo, puedeVerValores,
-  escucharPortal, onMover, onNovedad, onTerminar,
+  escucharPortal, onMover, onNovedad, onTerminar, onConsultar,
 }: Props) {
   const [fase, setFase] = useState<"config" | "abierto">("config");
   const [modo, setModo] = useState<Modo>("salida");
   const [proyectoId, setProyectoId] = useState("");
   const [sesion, setSesion] = useState(() => nuevaSesion());
-  const [pasadas, setPasadas] = useState<{ id: string; texto: string; manual: boolean }[]>([]);
+  const [pasadas, setPasadas] = useState<Paso[]>([]);
+  /** Lo ultimo consultado, en modo consulta. */
+  const [consultado, setConsultado] = useState<{ unidad: Unidad } | { epc: string } | null>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [cerrando, setCerrando] = useState(false);
@@ -103,6 +126,16 @@ export function PortalRfid({
   const yaPasaron = useRef<Set<string>>(new Set());
 
   const esSalida = modo === "salida";
+  const esConsulta = modo === "consulta";
+
+  /** Como se nombra una pieza en pantalla. */
+  const comoPaso = (u: Unidad): Paso => ({
+    id: u.id,
+    elemento: u.elemento,
+    codigoBarras: u.activo_codigo,
+    codigoInterno: u.codigo_interno,
+    manual: false,
+  });
 
   const eventos = useMemo(
     () => proyectos
@@ -150,6 +183,20 @@ export function PortalRfid({
     async (crudo: string, desde: "escritorio" | "portal", rssi?: number | null) => {
       if (!crudo.trim()) return;
       if (pausado) return;
+
+      // Consultar no toca la base: la respuesta ya esta en memoria, y con el
+      // lector leyendo en continuo escribir una fila por cada vistazo seria
+      // llenar la evidencia de ruido que no prueba nada.
+      if (esConsulta) {
+        const epcLimpio = crudo.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+        if (esRepetido(epcLimpio)) return;
+        const u = onConsultar(crudo);
+        setConsultado(u ? { unidad: u } : { epc: epcLimpio });
+        pitar(!!u);
+        if (desde === "escritorio") campoRef.current?.focus();
+        return;
+      }
+
       // Antes de tocar la base: el mismo tag repetido en menos de 3 segundos
       // es el lector insistiendo, no una pieza que paso dos veces. Sin este
       // corte, pasar un carro por la puerta escribiria cientos de lecturas.
@@ -168,7 +215,7 @@ export function PortalRfid({
 
       if (r.estado === "movido") {
         yaPasaron.current.add(r.unidad.id);
-        setPasadas((l) => [{ id: r.unidad.id, texto: r.texto, manual: false }, ...l]);
+        setPasadas((l) => [comoPaso(r.unidad), ...l]);
         setAviso({ ok: true, texto: r.texto });
         pitar(true);
       } else if (r.estado === "repetido") {
@@ -181,7 +228,7 @@ export function PortalRfid({
       }
       if (desde === "escritorio") campoRef.current?.focus();
     },
-    [esRepetido, modo, nombreEvento, onMover, pausado, proyectoId, sesion]
+    [esConsulta, esRepetido, modo, nombreEvento, onConsultar, onMover, pausado, proyectoId, sesion]
   );
 
   // El portal fijo de la puerta, cuando hay puente instalado.
@@ -212,6 +259,7 @@ export function PortalRfid({
     setPausado(false);
     olvidar();
     setSesion(nuevaSesion());
+    setConsultado(null);
     setFase("abierto");
     setTimeout(() => campoRef.current?.focus(), 150);
   };
@@ -219,6 +267,7 @@ export function PortalRfid({
   const volver = () => {
     if (pasadas.length) onTerminar();
     setPausado(false);
+    setConsultado(null);
     olvidar();
     yaPasaron.current = new Set();
     setPasadas([]);
@@ -241,7 +290,7 @@ export function PortalRfid({
     setOcupado(false);
     if (r.estado === "movido") {
       yaPasaron.current.add(u.id);
-      setPasadas((l) => [{ id: u.id, texto: r.texto, manual: true }, ...l]);
+      setPasadas((l) => [{ ...comoPaso(u), manual: true }, ...l]);
       pitar(true);
     } else {
       setAviso({ ok: false, texto: r.texto });
@@ -294,22 +343,28 @@ export function PortalRfid({
           <CardContent className="space-y-4 p-4">
             <div>
               <Label>¿Qué vas a hacer?</Label>
-              <div className="mt-1.5 grid grid-cols-2 gap-2">
-                <Button variant={esSalida ? "default" : "outline"} className="h-12"
+              <div className="mt-1.5 grid grid-cols-3 gap-2">
+                <Button variant={modo === "salida" ? "default" : "outline"} className="h-12"
                         onClick={() => setModo("salida")}>
                   <ArrowUpRight className="mr-1.5 h-4 w-4" />Sacar
                 </Button>
-                <Button variant={!esSalida ? "default" : "outline"} className="h-12"
+                <Button variant={modo === "entrada" ? "default" : "outline"} className="h-12"
                         onClick={() => setModo("entrada")}>
                   <ArrowDownLeft className="mr-1.5 h-4 w-4" />Recibir
                 </Button>
+                <Button variant={esConsulta ? "default" : "outline"} className="h-12"
+                        onClick={() => setModo("consulta")}>
+                  <Search className="mr-1.5 h-4 w-4" />Consultar
+                </Button>
               </div>
               <p className="mt-1.5 text-[11px] text-muted-foreground">
-                El lector no sabe si el equipo entra o sale. Lo eliges una vez aquí y de ahí en
-                adelante solo pasas equipos.
+                {esConsulta
+                  ? "Pasas un tag y te dice de qué equipo es, dónde está y cuándo se movió por última vez. No registra nada."
+                  : "El lector no sabe si el equipo entra o sale. Lo eliges una vez aquí y de ahí en adelante solo pasas equipos."}
               </p>
             </div>
 
+            {!esConsulta && (
             <div>
               <Label>¿De qué evento?</Label>
               <Select value={proyectoId} onValueChange={setProyectoId}>
@@ -332,8 +387,9 @@ export function PortalRfid({
                 </p>
               )}
             </div>
+            )}
 
-            {!esSalida && proyectoId && (
+            {!esSalida && !esConsulta && proyectoId && (
               <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
                 <p className="font-medium">
                   {esperadas.length === 0
@@ -369,9 +425,10 @@ export function PortalRfid({
             </div>
 
             <Button className="h-12 w-full"
-                    disabled={!esSalida && !proyectoId}
+                    disabled={modo === "entrada" && !proyectoId}
                     onClick={abrir}>
-              {esSalida ? "Abrir portal de salida" : "Abrir portal de entrada"}
+              {esConsulta ? "Empezar a consultar"
+                : esSalida ? "Abrir portal de salida" : "Abrir portal de entrada"}
             </Button>
           </CardContent>
         </Card>
@@ -390,19 +447,26 @@ export function PortalRfid({
   return (
     <div className="space-y-3">
       {/* cabecera de la tanda */}
-      <Card className={cn("border-2", esSalida ? "border-amber-500/50" : "border-emerald-500/50")}>
+      <Card className={cn("border-2",
+                          esConsulta ? "border-border"
+                            : esSalida ? "border-amber-500/50" : "border-emerald-500/50")}>
         <CardContent className="p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 font-semibold">
-                {esSalida
-                  ? <><ArrowUpRight className="h-4 w-4" />Sacando de bodega</>
-                  : <><ArrowDownLeft className="h-4 w-4" />Recibiendo en bodega</>}
+                {esConsulta
+                  ? <><Search className="h-4 w-4" />Consultando tags</>
+                  : esSalida
+                    ? <><ArrowUpRight className="h-4 w-4" />Sacando de bodega</>
+                    : <><ArrowDownLeft className="h-4 w-4" />Recibiendo en bodega</>}
               </p>
               <p className="truncate text-xs text-muted-foreground">
-                {nombreEvento || "Sin evento (préstamo, taller o reparación)"}
+                {esConsulta
+                  ? "No se registra ningún movimiento"
+                  : nombreEvento || "Sin evento (préstamo, taller o reparación)"}
               </p>
             </div>
+            {!esConsulta && (
             <div className="text-right">
               <p className="text-2xl font-bold tabular-nums">
                 {esSalida ? volvieron : `${volvieron}/${esperadas.length}`}
@@ -411,8 +475,9 @@ export function PortalRfid({
                 {esSalida ? "pieza(s) afuera en esta tanda" : "han vuelto"}
               </p>
             </div>
+            )}
           </div>
-          {!esSalida && esperadas.length > 0 && (
+          {!esSalida && !esConsulta && esperadas.length > 0 && (
             <div className="mt-2 h-2 overflow-hidden rounded-sm bg-muted">
               <div className="h-full rounded-sm bg-emerald-500 transition-all"
                    style={{ width: `${(volvieron / esperadas.length) * 100}%` }} />
@@ -477,8 +542,83 @@ export function PortalRfid({
         </p>
       )}
 
+      {/* consulta: de qué equipo es este tag */}
+      {esConsulta && consultado && (
+        "unidad" in consultado ? (
+          <Card className="border-2 border-emerald-500/50">
+            <CardContent className="space-y-3 p-4">
+              <div>
+                <p className="text-xl font-bold leading-tight">{consultado.unidad.elemento}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="flex items-center gap-1.5">
+                    <Barcode className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-mono">{consultado.unidad.activo_codigo}</span>
+                    <span className="text-[11px] text-muted-foreground">código de barras</span>
+                  </span>
+                  {consultado.unidad.codigo_interno && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-mono">{consultado.unidad.codigo_interno}</span>
+                      <span className="text-[11px] text-muted-foreground">impreso en el tag</span>
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {consultado.unidad.retirada ? (
+                  <Badge variant="outline" className="text-muted-foreground">retirada</Badge>
+                ) : consultado.unidad.estado === "en_evento" ? (
+                  <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-500">
+                    afuera
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="border-emerald-500/40 text-emerald-700 dark:text-emerald-400">
+                    en bodega
+                  </Badge>
+                )}
+                <Badge variant="outline" className="text-muted-foreground">
+                  {consultado.unidad.tipo_tag === "antimetal" ? "tira antimetálica" : "etiqueta de papel"}
+                </Badge>
+                <span className="text-xs text-muted-foreground">{consultado.unidad.categoria}</span>
+              </div>
+
+              <div className="space-y-1 text-sm text-muted-foreground">
+                {consultado.unidad.ubicacion && (
+                  <p className="flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5" />{consultado.unidad.ubicacion}
+                  </p>
+                )}
+                {consultado.unidad.ultimo_movimiento ? (
+                  <p>
+                    {consultado.unidad.estado === "en_evento" ? "Salió" : "Volvió"}{" "}
+                    {new Date(consultado.unidad.ultimo_movimiento)
+                      .toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })}
+                    {consultado.unidad.ultimo_evento ? ` · ${consultado.unidad.ultimo_evento}` : ""}
+                    {consultado.unidad.ultimo_responsable ? ` · ${consultado.unidad.ultimo_responsable}` : ""}
+                  </p>
+                ) : (
+                  <p>Sin movimientos desde que tiene tag.</p>
+                )}
+                <p className="font-mono text-[11px]">{consultado.unidad.epc}</p>
+              </div>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="border-2 border-destructive/40">
+            <CardContent className="p-4">
+              <p className="font-semibold text-destructive">Ese tag no está asignado</p>
+              <p className="mt-1 font-mono text-xs text-muted-foreground">{consultado.epc}</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Ninguna pieza del inventario lo tiene. O es una etiqueta todavía sin usar, o se
+                enroló con otro formato de código. Para asignarlo, ve a la pestaña Etiquetas.
+              </p>
+            </CardContent>
+          </Card>
+        )
+      )}
+
       {/* recibir: la lista esperada, verde lo que volvio y gris lo que falta */}
-      {!esSalida && esperadas.length > 0 && (
+      {!esSalida && !esConsulta && esperadas.length > 0 && (
         <div className="rounded-lg border border-border">
           <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-2">
             <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -504,11 +644,10 @@ export function PortalRfid({
                       : <span className="h-4 w-4 shrink-0 rounded-full border border-muted-foreground/30" />}
                     <span className={cn("min-w-0 truncate", !linea && "text-muted-foreground")}>
                       {u.elemento}
-                      {u.codigo_interno && (
-                        <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">
-                          {u.codigo_interno}
-                        </span>
-                      )}
+                      <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">
+                        {u.activo_codigo}
+                        {u.codigo_interno ? ` · ${u.codigo_interno}` : ""}
+                      </span>
                       {u.tipo_tag === "antimetal" && (
                         <Magnet className="ml-1 inline h-3 w-3 text-muted-foreground" />
                       )}
@@ -550,7 +689,13 @@ export function PortalRfid({
             {pasadas.map((p) => (
               <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm">
                 <Check className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span className="min-w-0 truncate">{p.texto}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{p.elemento}</span>
+                  <span className="block font-mono text-[11px] text-muted-foreground">
+                    {p.codigoBarras}
+                    {p.codigoInterno ? ` · ${p.codigoInterno}` : ""}
+                  </span>
+                </span>
               </li>
             ))}
           </ul>
@@ -558,7 +703,7 @@ export function PortalRfid({
       )}
 
       {/* lo que el evento pidió, como referencia nada mas */}
-      {esSalida && pedido.length > 0 && (
+      {esSalida && !esConsulta && pedido.length > 0 && (
         <details className="rounded-lg border border-border">
           <summary className="cursor-pointer px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Lo que pidió el evento ({pedido.length} línea(s))
@@ -582,9 +727,9 @@ export function PortalRfid({
 
       <div className="flex gap-2">
         <Button variant="outline" className="h-12 flex-1" onClick={volver}>
-          {esSalida ? "Terminar" : "Dejar abierto"}
+          {esConsulta ? "Terminar" : esSalida ? "Terminar" : "Dejar abierto"}
         </Button>
-        {!esSalida && (
+        {!esSalida && !esConsulta && (
           <Button className="h-12 flex-1" disabled={cerrando} onClick={() => void cerrarEntrada()}>
             {cerrando
               ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" />Cerrando…</>
@@ -595,7 +740,7 @@ export function PortalRfid({
         )}
       </div>
 
-      {!esSalida && faltantes.length > 0 && (
+      {!esSalida && !esConsulta && faltantes.length > 0 && (
         <p className="text-[11px] text-muted-foreground">
           Al cerrar, cada pieza que falte queda como novedad abierta en la pestaña Novedades, con
           el evento, quién la sacó{puedeVerValores ? " y lo que cuesta reponerla" : ""}. Si el

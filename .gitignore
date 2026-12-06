@@ -26,3 +26,7 @@ dist-ssr
 # Estado local de la CLI de Supabase: es de cada maquina, no del repo
 supabase/.temp/
 supabase/.branches/
+
+# El puente de bodega guarda credenciales locales
+herramientas/portal-bodega/.env
+herramientas/portal-bodega/cola-pendiente.jsonl

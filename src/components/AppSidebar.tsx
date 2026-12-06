@@ -22,7 +22,7 @@ import {
   Gauge,
   LayoutDashboard,
 } from "lucide-react";
-import bbmLogo from "@/assets/bbm-logo.png";
+import bbmMarca from "@/assets/bbm-marca.png";
 import { useNavigate } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -109,11 +109,14 @@ export function AppSidebar() {
     <Sidebar className="border-r border-sidebar-border">
       <SidebarHeader className="p-3 border-b border-sidebar-border">
         <div className="flex items-center">
-          <div className="w-[100px] h-[50px] rounded-md overflow-hidden flex items-center justify-center p-2">
-            <img 
-              src={bbmLogo} 
-              alt="BBM Producciones" 
-              className="w-full h-full object-contain"
+          {/* Solo el monograma: el logo completo con su descriptor queda
+              ilegible a esta altura, y el monograma es morado, asi que se lee
+              igual en tema claro y oscuro. */}
+          <div className="h-[44px] flex items-center justify-center">
+            <img
+              src={bbmMarca}
+              alt="Big Brand Moments"
+              className="h-full w-auto object-contain"
             />
           </div>
         </div>

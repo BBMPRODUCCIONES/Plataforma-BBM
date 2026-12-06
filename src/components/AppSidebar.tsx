@@ -22,7 +22,7 @@ import {
   Gauge,
   LayoutDashboard,
 } from "lucide-react";
-import bbmMarca from "@/assets/bbm-marca.png";
+import bbmLogoCompacto from "@/assets/bbm-logo-compacto.png";
 import { useNavigate } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -109,12 +109,12 @@ export function AppSidebar() {
     <Sidebar className="border-r border-sidebar-border">
       <SidebarHeader className="p-3 border-b border-sidebar-border">
         <div className="flex items-center">
-          {/* Solo el monograma: el logo completo con su descriptor queda
-              ilegible a esta altura, y el monograma es morado, asi que se lee
-              igual en tema claro y oscuro. */}
-          <div className="h-[44px] flex items-center justify-center">
+          {/* Version sin el descriptor: a esta altura "Experiencias que dejan
+              huella" quedaria en unos 6 px. Sin el, los tres renglones del
+              nombre se leen bien. */}
+          <div className="h-14 flex items-center">
             <img
-              src={bbmMarca}
+              src={bbmLogoCompacto}
               alt="Big Brand Moments"
               className="h-full w-auto object-contain"
             />

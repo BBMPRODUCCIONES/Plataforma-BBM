@@ -9,7 +9,6 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import bbmLogo from "@/assets/bbm-logo.png";
-import bbmLogoOscuro from "@/assets/bbm-logo-oscuro.png";
 import { InstallPWAButton } from "@/components/InstallPWAButton";
 import { z } from "zod";
 
@@ -138,17 +137,14 @@ const Index = () => {
       <Card className="w-full max-w-md">
         <CardHeader className="text-center space-y-4">
           <div className="flex justify-center">
-            {/* El texto del logo es azul oscuro: sobre el tema oscuro
-                desaparece. Por eso van las dos versiones y el tema elige. */}
+            {/* Una sola version, de texto oscuro: Layout y Auth quitan la
+                clase "dark" al cargar, asi que el fondo siempre es claro.
+                Si algun dia se habilita el tema oscuro, aqui hace falta la
+                version de texto blanco. */}
             <img
               src={bbmLogo}
               alt="Big Brand Moments"
-              className="w-full max-w-[280px] h-auto object-contain dark:hidden"
-            />
-            <img
-              src={bbmLogoOscuro}
-              alt="Big Brand Moments"
-              className="w-full max-w-[280px] h-auto object-contain hidden dark:block"
+              className="w-full max-w-[300px] h-auto object-contain"
             />
           </div>
           <CardDescription className="text-muted-foreground">

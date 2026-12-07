@@ -144,7 +144,7 @@ const Index = () => {
             <img
               src={bbmLogo}
               alt="Big Brand Moments"
-              className="w-full max-w-[300px] h-auto object-contain"
+              className="w-full max-w-[340px] h-auto object-contain"
             />
           </div>
           <CardDescription className="text-muted-foreground">

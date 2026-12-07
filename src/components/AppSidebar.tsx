@@ -112,7 +112,7 @@ export function AppSidebar() {
           {/* Version sin el descriptor: a esta altura "Experiencias que dejan
               huella" quedaria en unos 6 px. Sin el, los tres renglones del
               nombre se leen bien. */}
-          <div className="h-14 flex items-center">
+          <div className="h-16 flex items-center">
             <img
               src={bbmLogoCompacto}
               alt="Big Brand Moments"

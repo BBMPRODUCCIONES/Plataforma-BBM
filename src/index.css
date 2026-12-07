@@ -3378,7 +3378,7 @@ tr[data-highlighted="true"] {
   --card-foreground: 252 28% 20%;
   --popover: 0 0% 100%;
   --popover-foreground: 252 28% 20%;
-  --primary: 252 28% 20%;
+  --primary: 262 95% 53%;
   --primary-foreground: 0 0% 100%;
   --secondary: 252 30% 94%;
   --secondary-foreground: 252 28% 20%;
@@ -3395,9 +3395,9 @@ tr[data-highlighted="true"] {
   --table-border: 252 25% 92%;
   --sidebar-background: 0 0% 100%;
   --sidebar-foreground: 252 15% 40%;
-  --sidebar-primary: 252 28% 20%;
+  --sidebar-primary: 262 95% 53%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 252 28% 20%;
+  --sidebar-accent: 262 95% 53%;
   --sidebar-accent-foreground: 0 0% 100%;
   --sidebar-border: 252 25% 92%;
 }

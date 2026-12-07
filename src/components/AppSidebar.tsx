@@ -107,16 +107,18 @@ export function AppSidebar() {
 
   return (
     <Sidebar className="border-r border-sidebar-border">
-      <SidebarHeader className="p-3 border-b border-sidebar-border">
+      {/* Margen arriba de sobra: en algunas pantallas (zoom del navegador,
+          barras del sistema) el logo quedaba pegado o cortado por arriba. */}
+      <SidebarHeader className="shrink-0 overflow-visible border-b border-sidebar-border px-3 pb-3 pt-5">
         <div className="flex items-center">
           {/* Version sin el descriptor: a esta altura "Experiencias que dejan
               huella" quedaria en unos 6 px. Sin el, los tres renglones del
               nombre se leen bien. */}
-          <div className="h-16 flex items-center">
+          <div className="flex h-14 items-center">
             <img
               src={bbmLogoCompacto}
               alt="Big Brand Moments"
-              className="h-full w-auto object-contain"
+              className="block h-full w-auto max-w-[180px] object-contain"
             />
           </div>
         </div>

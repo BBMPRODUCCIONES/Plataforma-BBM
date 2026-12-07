@@ -21,24 +21,24 @@ export default defineConfig(({ mode }) => ({
       registerType: "autoUpdate",
       includeAssets: ["favicon.png", "robots.txt", "pwa-192x192.png", "pwa-512x512.png", "pwa-192x192-demo.png", "pwa-512x512-demo.png", "manifest-demo.json"],
       manifest: {
-        name: "BBM Producciones",
-        short_name: "BBM",
+        name: "Big Brand Moments",
+        short_name: "Big Brand",
         description: "Plataforma de gestión integral de eventos",
-        theme_color: "#0f172a",
-        background_color: "#0f172a",
+        theme_color: "#ffffff",
+        background_color: "#ffffff",
         display: "standalone",
         orientation: "portrait",
         scope: "/",
         start_url: "/",
         icons: [
           {
-            src: "/pwa-192x192.png",
+            src: "/pwa-192x192.png?v=3",
             sizes: "192x192",
             type: "image/png",
             purpose: "any maskable"
           },
           {
-            src: "/pwa-512x512.png",
+            src: "/pwa-512x512.png?v=3",
             sizes: "512x512",
             type: "image/png",
             purpose: "any maskable"

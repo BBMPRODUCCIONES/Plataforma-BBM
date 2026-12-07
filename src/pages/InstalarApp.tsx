@@ -76,7 +76,7 @@ export default function InstalarApp() {
           <div className="mx-auto mb-4 w-20 h-20 bg-primary/10 rounded-2xl flex items-center justify-center">
             <Smartphone className="h-10 w-10 text-primary" />
           </div>
-          <CardTitle className="text-2xl">Instalar BBM Producciones</CardTitle>
+          <CardTitle className="text-2xl">Instalar Big Brand Moments</CardTitle>
           <CardDescription>
             Instala la app para acceso rápido y funciones offline
           </CardDescription>

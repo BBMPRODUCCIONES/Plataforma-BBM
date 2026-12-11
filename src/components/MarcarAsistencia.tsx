@@ -227,7 +227,7 @@ export function MarcarAsistencia({ onMarcado }: { onMarcado?: () => void }) {
         `${fechaLarga(ahora)} · ${horaBogota(ahora.toISOString(), true)} (hora Colombia)`,
         `${lat.toFixed(6)}, ${lng.toFixed(6)}  (±${precision} m)`,
         direccion || "Dirección no disponible",
-        "BBM Producciones · Planner",
+        "Big Brand Moments · Planner",
       ];
       const blob = await estampar(video, camara === "user", lineas);
       cerrarCamara();

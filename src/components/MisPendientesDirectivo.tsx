@@ -40,9 +40,17 @@ const fechaCorta = (d?: string | null) =>
 
 /** Tareas que se resuelven en la ventana de costos: se abre de una vez. */
 const ABRE_COSTOS = new Set<string>(["costos", "verificar_costos"]);
-/** Donde se resuelve una tarea: el evento solo, en el Panel General. */
-export const rutaDeTarea = (t: Tarea) =>
-  t.proyectoId ? `/panel-general?eventId=${t.proyectoId}${ABRE_COSTOS.has(t.tipo) ? "&abrir=costos" : ""}` : null;
+/** Quien resuelve sus tareas en el Panel Directivo (y no en el General). */
+export const esDirectivo = (correo?: string | null) =>
+  DIRECTIVOS_CON_PENDIENTES.includes((correo || "").trim().toLowerCase());
+/**
+ * Donde se resuelve una tarea: el evento solo, en el Panel Directivo para los
+ * directivos y en el Panel General para los demas.
+ */
+export const rutaDeTarea = (t: Tarea, directivo = false) =>
+  t.proyectoId
+    ? `/${directivo ? "panel-directivo" : "panel-general"}?eventId=${t.proyectoId}${ABRE_COSTOS.has(t.tipo) ? "&abrir=costos" : ""}`
+    : null;
 
 interface TareaManual {
   id: string;
@@ -111,6 +119,8 @@ export function useMisPendientes() {
 }
 
 export function MisPendientesDirectivo() {
+  const { user } = useAuth();
+  const directivo = esDirectivo(user?.email);
   const { permitido, pendientes, hoy } = useMisPendientes();
   const [abierto, setAbierto] = useState(true);
   const navigate = useNavigate();
@@ -148,8 +158,8 @@ export function MisPendientesDirectivo() {
         <ul className="max-h-80 divide-y divide-border overflow-y-auto border-t border-border">
           {pendientes.map((t) => {
             const tarde = vencida(t, hoy);
-            const ruta = rutaDeTarea(t);
-            // Lleva al evento en el Panel General (y abre los costos si la
+            const ruta = rutaDeTarea(t, directivo);
+            // Lleva al evento en su panel (y abre los costos si la
             // tarea es de costos). La lista se pliega para que se vea el evento.
             const clic = ruta
               ? () => {
@@ -267,7 +277,7 @@ export function AvisoPendientesAlEntrar() {
             <li
               key={t.id}
               onClick={() => {
-                const ruta = rutaDeTarea(t);
+                const ruta = rutaDeTarea(t, esDirectivo(user?.email));
                 if (!ruta) return;
                 cerrar();
                 navigate(ruta);
@@ -298,10 +308,10 @@ export function AvisoPendientesAlEntrar() {
         className="mt-2 h-8 w-full text-xs"
         onClick={() => {
           cerrar();
-          navigate(DIRECTIVOS_CON_PENDIENTES.includes((user?.email || "").toLowerCase()) ? "/panel-directivo" : "/panel-general");
+          navigate(esDirectivo(user?.email) ? "/panel-directivo" : "/panel-general");
         }}
       >
-        Ver todas en el {DIRECTIVOS_CON_PENDIENTES.includes((user?.email || "").toLowerCase()) ? "Panel Directivo" : "Panel General"}
+        Ver todas en el {esDirectivo(user?.email) ? "Panel Directivo" : "Panel General"}
       </Button>
     </div>
   );

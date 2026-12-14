@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { ContactoCliente } from "@/components/ContactoCliente";
 import { puedeVerificarCostos } from "@/lib/permisosCostos";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { PersonalNominaSelect } from "@/components/PersonalNominaSelect";
 import { logger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 import Layout from "@/components/Layout";
@@ -141,7 +142,7 @@ const BotonCostos = ({
  */
 const PanelDirectivo = ({ vistaInicial = "tabla" }: { vistaInicial?: "tabla" | "gantt" | "dashboard" } = {}) => {
   const navigate = useNavigate();
-  const { canEditStructure, role, canEditDirectivo } = useUserRole();
+  const { canEditStructure, role, canEditDirectivo, canEditPersonal } = useUserRole();
   const { user } = useAuth();
   const { projects, loading, updateProject: contextUpdateProject, updateProjectMultiple, addProject, softDeleteProject, restoreProject } = useProjects();
   const { globalDateRange, setGlobalDateRange, globalViewMode, setGlobalViewMode, globalSelectedDate, setGlobalSelectedDate } = useDateRange();
@@ -197,6 +198,7 @@ const PanelDirectivo = ({ vistaInicial = "tabla" }: { vistaInicial?: "tabla" | "
     { key: "ingresoBruto", header: "Ing. Bruto", type: "number" as CellType, width: "110px", visible: true, isCustom: false, order: 9 },
     { key: "ingresoTotal", header: "Ing. Total", type: "number" as CellType, width: "110px", visible: true, isCustom: false, order: 10 },
     { key: "cotizaciones", header: "OC o Cotización", type: "file" as CellType, width: "115px", visible: true, isCustom: false, order: 11 },
+    { key: "personalNomina", header: "Personal", type: "text" as CellType, width: "130px", visible: true, isCustom: false, order: 12.5 },
     { key: "costos", header: "Costos", type: "text" as CellType, width: "110px", visible: true, isCustom: false, order: 13 },
     { key: "numFactura", header: "#Fact.", type: "text" as CellType, width: "65px", visible: true, isCustom: false, order: 14 },
     { key: "notas", header: "Notas", type: "text" as CellType, width: "130px", visible: true, isCustom: false, order: 15 },
@@ -557,6 +559,7 @@ const PanelDirectivo = ({ vistaInicial = "tabla" }: { vistaInicial?: "tabla" | "
     { key: "ingresoBruto", header: "Ing. Bruto", type: "number" as CellType, width: "90px", visible: true, isCustom: false, order: 9 },
     { key: "ingresoTotal", header: "Ing. Total", type: "number" as CellType, width: "90px", visible: true, isCustom: false, order: 10 },
     { key: "cotizaciones", header: "OC o Cotización", type: "file" as CellType, width: "125px", visible: true, isCustom: false, order: 11 },
+    { key: "personalNomina", header: "Personal", type: "text" as CellType, width: "130px", visible: true, isCustom: false, order: 12.5 },
     { key: "costos", header: "Costos", type: "text" as CellType, width: "110px", visible: true, isCustom: false, order: 13 },
     { key: "numFactura", header: "#Factura", type: "text" as CellType, width: "75px", visible: true, isCustom: false, order: 14 },
     { key: "notas", header: "Notas", type: "text" as CellType, width: "110px", visible: true, isCustom: false, order: 15 },
@@ -605,7 +608,19 @@ const PanelDirectivo = ({ vistaInicial = "tabla" }: { vistaInicial?: "tabla" | "
   const columnaFacturacionLista = projects.some(
     (p) => p.estadoFacturacion !== undefined
   );
+  const puedeEditarNomina = canEditPersonal();
   const getColumnRender = (colConfig: ColumnConfig) => {
+    // Personal del evento: lo edita quien tenga permiso de personal, aunque no
+    // pueda editar el resto del Panel Directivo (igual que en el General).
+    if (colConfig.key === "personalNomina") {
+      return (p: Project) => (
+        <PersonalNominaSelect
+          value={p.personal}
+          onChange={(personal) => updateProject(p.id, "personal", personal)}
+          disabled={!puedeEditarNomina}
+        />
+      );
+    }
     // Special render functions for specific columns
     if (!canEditDir) {
       // Read-only mode for users without directivo edit permission

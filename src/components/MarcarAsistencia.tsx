@@ -108,6 +108,9 @@ export function MarcarAsistencia({ onMarcado }: { onMarcado?: () => void }) {
   const { user } = useAuth();
   const [nombre, setNombre] = useState("");
   const [hoy, setHoy] = useState<Marcacion[]>([]);
+  // Ultima marca aunque sea de ayer: una jornada que empezo antes de la
+  // medianoche sigue abierta y se cierra con la salida de la madrugada.
+  const [reciente, setReciente] = useState<Marcacion | null>(null);
   const [tipo, setTipo] = useState<TipoMarca | null>(null);
   const [paso, setPaso] = useState<"nada" | "preparando" | "revisar" | "guardando">("nada");
   const [preview, setPreview] = useState<{ blob: Blob; url: string; ubic: Ubicacion } | null>(null);
@@ -126,7 +129,9 @@ export function MarcarAsistencia({ onMarcado }: { onMarcado?: () => void }) {
       .order("marcada_en", { ascending: false })
       .limit(10);
     const d = diaBogota(new Date().toISOString());
-    setHoy(((data as unknown as Marcacion[]) || []).filter((m) => diaBogota(m.marcada_en) === d));
+    const todas = (data as unknown as Marcacion[]) || [];
+    setHoy(todas.filter((m) => diaBogota(m.marcada_en) === d));
+    setReciente(todas[0] ?? null);
   }, [user]);
 
   useEffect(() => {
@@ -138,7 +143,13 @@ export function MarcarAsistencia({ onMarcado }: { onMarcado?: () => void }) {
     })();
   }, [user, cargarHoy]);
 
-  const ultima = hoy[0];
+  // Jornada abierta: la ultima marca es una llegada de hace menos de 20 horas
+  // (mismo limite con el que el reporte empareja llegada y salida).
+  const abiertaDeAntes =
+    reciente?.tipo === "entrada" && Date.now() - new Date(reciente.marcada_en).getTime() < 20 * 3_600_000
+      ? reciente
+      : undefined;
+  const ultima = abiertaDeAntes ?? hoy[0];
   const sugerido: TipoMarca = ultima?.tipo === "entrada" ? "salida" : "entrada";
   const otro: TipoMarca = sugerido === "entrada" ? "salida" : "entrada";
   const enJornada = ultima?.tipo === "entrada";
@@ -324,7 +335,10 @@ export function MarcarAsistencia({ onMarcado }: { onMarcado?: () => void }) {
         </p>
         {enJornada ? (
           <>
-            <p className="mt-1 text-lg font-semibold">En jornada desde las {horaBogota(ultima!.marcada_en)}</p>
+            <p className="mt-1 text-lg font-semibold">
+              En jornada desde las {horaBogota(ultima!.marcada_en)}
+              {diaBogota(ultima!.marcada_en) !== diaBogota(new Date().toISOString()) && " de ayer"}
+            </p>
             <p className="text-3xl font-bold tabular-nums">{llevaTexto}</p>
           </>
         ) : ultima ? (

@@ -186,7 +186,18 @@ export function CostosEventoDialog({
     const huella = (xs: CostoEvento[]) =>
       JSON.stringify(
         (xs || [])
-          .map((c) => [c.id, c.tipo, Number(c.valor) || 0, (c.concepto || "").trim(), c.verificacion?.huella ?? ""])
+          // La marca "sin costos de terceros" se crea con un id nuevo en cada
+          // clic; lo que importa es que este, no su id (si no, un segundo
+          // Guardar daba "La base no tiene los costos" aunque si se guardo).
+          .map((c) => [
+            c.tipo === (TIPO_SIN_TERCEROS as CostoEvento["tipo"]) ? "marca-sin-terceros" : c.id,
+            c.tipo,
+            Number(c.valor) || 0,
+            c.tipo === (TIPO_SIN_TERCEROS as CostoEvento["tipo"]) ? "" : (c.concepto || "").trim(),
+            c.tipo === (TIPO_SIN_TERCEROS as CostoEvento["tipo"])
+              ? (c.verificacion ? "verificado" : "")
+              : c.verificacion?.huella ?? "",
+          ])
           .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
       );
     const { data, error } = await supabase

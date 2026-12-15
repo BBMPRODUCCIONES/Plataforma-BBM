@@ -20,6 +20,26 @@ import {
   resumenPorPersona,
 } from "@/lib/marcaciones";
 
+/** Dias (YYYY-MM-DD) del rango, sin pasar de hoy en Bogota. */
+const diasDelRango = (desde: string, hasta: string): string[] => {
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+  const fin = hasta < hoy ? hasta : hoy;
+  const out: string[] = [];
+  if (!desde || !fin || desde > fin) return out;
+  const d = new Date(`${desde}T12:00:00Z`);
+  while (true) {
+    const dia = d.toISOString().slice(0, 10);
+    if (dia > fin) break;
+    out.push(dia);
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+};
+
+/** Una fila del reporte: una jornada o un dia en que no se marco nada. */
+type Fila = { tipo: "jornada"; dia: string; j: Jornada } | { tipo: "vacio"; dia: string };
+const SIN_REGISTRO = "No se reporta entrada ni salida";
+
 /**
  * Reporte de horas trabajadas a partir de las fotos de llegada y salida.
  * El administrador ve a todos; cada quien ve solo lo suyo (lo filtra la base).
@@ -57,6 +77,20 @@ export function ReporteHoras({ titulo = "Horas trabajadas", recargar = 0 }: { ti
 
   const resumen = useMemo(() => resumenPorPersona(marcas), [marcas]);
   const totalHoras = resumen.reduce((a, r) => a + r.horas, 0);
+  // Por persona: sus jornadas y, en medio, los dias del rango sin ninguna marca.
+  const dias = useMemo(() => diasDelRango(desde, hasta), [desde, hasta, marcas]);
+  const filasDe = useCallback(
+    (jornadas: Jornada[]): Fila[] => {
+      const conMarca = new Set(jornadas.map((j) => j.dia));
+      const filas: Fila[] = [
+        ...jornadas.map((j) => ({ tipo: "jornada" as const, dia: j.dia, j })),
+        ...dias.filter((d) => !conMarca.has(d)).map((d) => ({ tipo: "vacio" as const, dia: d })),
+      ];
+      return filas.sort((a, b) => b.dia.localeCompare(a.dia));
+    },
+    [dias]
+  );
+  const sinRegistro = (jornadas: Jornada[]) => filasDe(jornadas).filter((f) => f.tipo === "vacio").length;
 
   const verFoto = async (m: Marcacion) => {
     const { data, error: err } = await supabase.storage.from("marcaciones").createSignedUrl(m.foto_path, 3600);
@@ -74,16 +108,19 @@ export function ReporteHoras({ titulo = "Horas trabajadas", recargar = 0 }: { ti
 
   const descargar = () => {
     const resumenFilas = [
-      ["Persona", "Correo", "Días trabajados", "Horas", "Horas (decimal)", "Jornadas incompletas"],
-      ...resumen.map((r) => [r.nombre, r.correo, r.dias, formatoHoras(r.horas), Math.round(r.horas * 100) / 100, r.incompletas]),
-      ["TOTAL", "", "", formatoHoras(totalHoras), Math.round(totalHoras * 100) / 100, ""],
+      ["Persona", "Correo", "Días trabajados", "Horas", "Horas (decimal)", "Jornadas incompletas", "Días sin registro"],
+      ...resumen.map((r) => [r.nombre, r.correo, r.dias, formatoHoras(r.horas), Math.round(r.horas * 100) / 100, r.incompletas, sinRegistro(r.jornadas)]),
+      ["TOTAL", "", "", formatoHoras(totalHoras), Math.round(totalHoras * 100) / 100, "", ""],
     ];
     const jornadas = [
       ["Persona", "Día", "Llegada", "Ubicación llegada", "Salida", "Ubicación salida", "Horas", "Horas (decimal)", "Observación"],
       ...resumen.flatMap((r) =>
-        [...r.jornadas]
-          .sort((a, b) => a.dia.localeCompare(b.dia))
-          .map((j) => [
+        [...filasDe(r.jornadas)]
+          .reverse()
+          .map((f) => {
+            if (f.tipo === "vacio") return [r.nombre, f.dia, "", "", "", "", "", "", SIN_REGISTRO];
+            const j = f.j;
+            return [
             r.nombre,
             j.dia,
             j.entrada ? horaBogota(j.entrada.marcada_en) : "",
@@ -93,14 +130,15 @@ export function ReporteHoras({ titulo = "Horas trabajadas", recargar = 0 }: { ti
             formatoHoras(j.horas),
             j.horas != null ? Math.round(j.horas * 100) / 100 : "",
             j.horas == null ? (j.entrada ? "Sin salida marcada" : "Sin llegada marcada") : "",
-          ])
+            ];
+          })
       ),
     ];
     const libro = XLSX.utils.book_new();
     const h1 = XLSX.utils.aoa_to_sheet(resumenFilas);
-    h1["!cols"] = [{ wch: 28 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 20 }];
+    h1["!cols"] = [{ wch: 28 }, { wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 16 }];
     const h2 = XLSX.utils.aoa_to_sheet(jornadas);
-    h2["!cols"] = [{ wch: 28 }, { wch: 12 }, { wch: 10 }, { wch: 45 }, { wch: 10 }, { wch: 45 }, { wch: 12 }, { wch: 14 }, { wch: 20 }];
+    h2["!cols"] = [{ wch: 28 }, { wch: 12 }, { wch: 10 }, { wch: 45 }, { wch: 10 }, { wch: 45 }, { wch: 12 }, { wch: 14 }, { wch: 32 }];
     XLSX.utils.book_append_sheet(libro, h1, "Resumen");
     XLSX.utils.book_append_sheet(libro, h2, "Jornadas");
     XLSX.writeFile(libro, `Horas trabajadas ${desde} a ${hasta}.xlsx`);
@@ -204,6 +242,9 @@ export function ReporteHoras({ titulo = "Horas trabajadas", recargar = 0 }: { ti
                     <span className="block text-xs text-muted-foreground">
                       {r.dias} día{r.dias === 1 ? "" : "s"}
                       {r.incompletas > 0 && <span className="text-amber-600"> · {r.incompletas} incompleta{r.incompletas === 1 ? "" : "s"}</span>}
+                      {sinRegistro(r.jornadas) > 0 && (
+                        <span> · {sinRegistro(r.jornadas)} sin registro</span>
+                      )}
                     </span>
                   </span>
                   <span className="shrink-0 text-base font-semibold tabular-nums">{formatoHoras(r.horas)}</span>
@@ -216,9 +257,19 @@ export function ReporteHoras({ titulo = "Horas trabajadas", recargar = 0 }: { ti
                       <span>Salida</span>
                       <span className="text-right">Horas</span>
                     </div>
-                    {r.jornadas.map((j) => (
-                      <FilaJornada key={j.clave} j={j} />
-                    ))}
+                    {filasDe(r.jornadas).map((f) =>
+                      f.tipo === "jornada" ? (
+                        <FilaJornada key={f.j.clave} j={f.j} />
+                      ) : (
+                        <div
+                          key={`vacio-${f.dia}`}
+                          className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 px-3 py-2 text-sm text-muted-foreground"
+                        >
+                          <span className="text-xs">{fechaCortaDia(f.dia)}</span>
+                          <span className="text-xs italic">{SIN_REGISTRO}</span>
+                        </div>
+                      )
+                    )}
                   </div>
                 )}
               </div>

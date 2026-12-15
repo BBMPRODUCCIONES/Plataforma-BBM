@@ -3049,20 +3049,24 @@ const PanelOperaciones = () => {
                 return; // Prevent closing
               }
 
-              // Validar responsables de inventario obligatorios (solo si el usuario puede asignar responsables)
+              // Responsables del inventario: ya no son obligatorios. El que falte
+              // queda a cargo del productor del evento, que es quien responde
+              // siempre por el material (se puede cambiar a mano si es otro).
               if (canAsignarResponsables()) {
-                const faltanResponsables: string[] = [];
-                if (!currentProjectData.inventarioResponsableSalidaNombre) faltanResponsables.push("Responsable de Salida");
-                if (!currentProjectData.inventarioResponsableEntradaNombre) faltanResponsables.push("Responsable de Entrada");
-                if (!currentProjectData.inventarioResponsableEventoNombre) faltanResponsables.push("Responsable durante el Evento");
-                if (faltanResponsables.length > 0) {
-                  setHighlightResponsables(true);
-                  toast.error(`Debe asignar: ${faltanResponsables.join(", ")}`, {
-                    description: "Los responsables del inventario son obligatorios.",
-                    duration: 5000,
-                  });
-                  return;
+                const productor = (currentProjectData.productor || "").trim();
+                if (productor) {
+                  const ahora = new Date().toISOString();
+                  const campos: Array<"Salida" | "Entrada" | "Evento"> = [];
+                  if (!currentProjectData.inventarioResponsableSalidaNombre) campos.push("Salida");
+                  if (!currentProjectData.inventarioResponsableEntradaNombre) campos.push("Entrada");
+                  if (!currentProjectData.inventarioResponsableEventoNombre) campos.push("Evento");
+                  const id = currentProjectData.id;
+                  for (const c of campos) {
+                    void contextUpdateProject(id, `inventarioResponsable${c}Nombre`, productor);
+                    void contextUpdateProject(id, `inventarioResponsable${c}Timestamp`, ahora);
+                  }
                 }
+                setHighlightResponsables(false);
               }
             }
             

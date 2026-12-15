@@ -302,7 +302,8 @@ export function InventarioResponsablesSelector({
           <span>
             {isProductor || isAdmin
               ? "Como productor, puedes asignar responsables seleccionándolos de la lista de empleados o registrarte tú mismo."
-              : "Al registrarte como responsable, tendrás 5 minutos para deshacer tu registro. Después de ese tiempo, solo un administrador podrá modificarlo."}
+              : "Al registrarte como responsable, tendrás 5 minutos para deshacer tu registro. Después de ese tiempo, solo un administrador podrá modificarlo."}{" "}
+            Si dejas alguno sin elegir, al cerrar queda a cargo del productor del evento.
           </span>
         </div>
         )}
